@@ -171,7 +171,7 @@ func accessLog(next http.Handler) http.Handler {
 		if addr == "" {
 			addr = r.RemoteAddr
 		}
-		fmt.Printf("%s %s %d %s\n", r.Method, r.URL.Path, rec.status, addr)
+		fmt.Printf("%s\t%d\t%s\t%s\n", r.Method, rec.status, r.URL.Path, addr)
 	})
 }
 
