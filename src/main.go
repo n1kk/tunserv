@@ -68,6 +68,16 @@ func main() {
 				Name:  "no-tun",
 				Usage: "skip tunnel and only start the local server",
 			},
+			&cli.IntFlag{
+				Name:    "port",
+				Aliases: []string{"p"},
+				Usage:   "port for the local server (default: random free port)",
+			},
+			&cli.StringFlag{
+				Name:  "host",
+				Value: "127.0.0.1",
+				Usage: "host interface to bind to",
+			},
 		},
 		Arguments: []cli.Argument{
 			&cli.StringArg{
@@ -109,12 +119,15 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("failed to extract cloudflared: %w", err)
 	}
 
-	// Find a free port for the file server
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	// Start listening
+	host := cmd.String("host")
+	port := int(cmd.Int("port"))
+	addr := fmt.Sprintf("%s:%d", host, port)
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return fmt.Errorf("failed to find free port: %w", err)
+		return fmt.Errorf("failed to listen on %s: %w", addr, err)
 	}
-	port := listener.Addr().(*net.TCPAddr).Port
+	port = listener.Addr().(*net.TCPAddr).Port
 
 	// Start the file server
 	var handler http.Handler = http.FileServer(http.Dir(dir))
@@ -139,7 +152,7 @@ func run(ctx context.Context, cmd *cli.Command) error {
 			log.Fatalf("server error: %v", err)
 		}
 	}()
-	fmt.Printf("Serving %s on http://127.0.0.1:%d\n", dir, port)
+	fmt.Printf("Serving %s on http://%s:%d\n", dir, host, port)
 
 	// Set up context with signal handling
 	ctx, cancel := context.WithCancel(ctx)
