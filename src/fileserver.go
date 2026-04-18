@@ -100,6 +100,9 @@ func fileServer(root string) http.Handler {
 
 		// If it's a file, serve it directly
 		if !info.IsDir() {
+			if r.URL.Query().Has("dl") {
+				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", info.Name()))
+			}
 			http.ServeFile(w, r, fullPath)
 			return
 		}
