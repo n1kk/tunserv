@@ -19,8 +19,42 @@ var listingTemplate string
 //go:embed error.html
 var errorTemplate string
 
-var tmpl = template.Must(template.New("listing").Parse(listingTemplate))
-var errTmpl = template.Must(template.New("error").Parse(errorTemplate))
+var tmpl *template.Template
+var errTmpl *template.Template
+
+func initTemplates(listingPath, errorPath string) error {
+	var err error
+	listingSrc := listingTemplate
+	errorSrc := errorTemplate
+
+	if listingPath != "" {
+		data, err := os.ReadFile(listingPath)
+		if err != nil {
+			return fmt.Errorf("failed to read listing template: %w", err)
+		}
+		listingSrc = string(data)
+	}
+
+	if errorPath != "" {
+		data, err := os.ReadFile(errorPath)
+		if err != nil {
+			return fmt.Errorf("failed to read error template: %w", err)
+		}
+		errorSrc = string(data)
+	}
+
+	tmpl, err = template.New("listing").Parse(listingSrc)
+	if err != nil {
+		return fmt.Errorf("failed to parse listing template: %w", err)
+	}
+
+	errTmpl, err = template.New("error").Parse(errorSrc)
+	if err != nil {
+		return fmt.Errorf("failed to parse error template: %w", err)
+	}
+
+	return nil
+}
 
 type errorData struct {
 	Code    int

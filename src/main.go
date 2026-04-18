@@ -78,11 +78,27 @@ func main() {
 				Value: "127.0.0.1",
 				Usage: "host interface to bind to",
 			},
+			&cli.StringFlag{
+				Name:  "template",
+				Usage: "custom listing page template file",
+			},
+			&cli.StringFlag{
+				Name:  "error-template",
+				Usage: "custom error page template file",
+			},
 		},
 		Arguments: []cli.Argument{
 			&cli.StringArg{
 				Name:      "directory",
 				UsageText: "path to the directory to serve",
+			},
+		},
+		Commands: []*cli.Command{
+			{
+				Name:      "export-templates",
+				Usage:     "Export built-in templates to files for customization",
+				UsageText: "tunserv export-templates [directory]",
+				Action:    exportTemplates,
 			},
 		},
 		Action: run,
@@ -93,7 +109,34 @@ func main() {
 	}
 }
 
+func exportTemplates(ctx context.Context, cmd *cli.Command) error {
+	dir := cmd.Args().First()
+	if dir == "" {
+		dir = "."
+	}
+
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("failed to create directory %s: %w", dir, err)
+	}
+
+	for name, content := range map[string]string{
+		"template.html": listingTemplate,
+		"error.html":    errorTemplate,
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			return fmt.Errorf("failed to write %s: %w", path, err)
+		}
+		fmt.Printf("Exported %s\n", path)
+	}
+	return nil
+}
+
 func run(ctx context.Context, cmd *cli.Command) error {
+	if err := initTemplates(cmd.String("template"), cmd.String("error-template")); err != nil {
+		return err
+	}
+
 	target := cmd.Args().First()
 	if target == "" {
 		target = "."
