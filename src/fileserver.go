@@ -155,7 +155,6 @@ func fileServer(root string) http.Handler {
 			}
 
 			if f.IsDir() {
-				e.Name = name + "/"
 				e.Href = name + "/"
 				e.Icon = "\U0001F4C1"
 				e.Size = "-"
