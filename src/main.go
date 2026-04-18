@@ -87,12 +87,6 @@ func main() {
 				Usage: "custom error page template file",
 			},
 		},
-		Arguments: []cli.Argument{
-			&cli.StringArg{
-				Name:      "directory",
-				UsageText: "path to the directory to serve",
-			},
-		},
 		Commands: []*cli.Command{
 			{
 				Name:      "export-templates",
