@@ -18,10 +18,24 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// holds arguments after "--" to pass to cloudflared
+var extraArgs []string
+
 func main() {
+	// Split os.Args at "--" to separate our args from cloudflared args
+	appArgs := os.Args
+	for i, arg := range os.Args {
+		if arg == "--" {
+			appArgs = os.Args[:i]
+			extraArgs = os.Args[i+1:]
+			break
+		}
+	}
+
 	app := &cli.Command{
-		Name:  "tunserv",
-		Usage: "Serve a directory over a Cloudflare quick tunnel",
+		Name:      "tunserv",
+		Usage:     "Serve a directory over a Cloudflare quick tunnel",
+		UsageText: "tunserv [options] <directory> [-- cloudflared args...]",
 		Arguments: []cli.Argument{
 			&cli.StringArg{
 				Name:      "directory",
@@ -31,7 +45,7 @@ func main() {
 		Action: run,
 	}
 
-	if err := app.Run(context.Background(), os.Args); err != nil {
+	if err := app.Run(context.Background(), appArgs); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -89,7 +103,7 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	}()
 
 	// Start cloudflared tunnel
-	tunnelURL, err := startTunnel(ctx, cfPath, port)
+	tunnelURL, err := startTunnel(ctx, cfPath, port, extraArgs)
 	if err != nil {
 		return fmt.Errorf("tunnel failed: %w", err)
 	}
@@ -102,10 +116,11 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
-func startTunnel(ctx context.Context, cfPath string, port int) (string, error) {
+func startTunnel(ctx context.Context, cfPath string, port int, cfArgs []string) (string, error) {
 	args := []string{
 		"tunnel", "--url", fmt.Sprintf("http://127.0.0.1:%d", port),
 	}
+	args = append(args, cfArgs...)
 
 	cmd := commandContext(ctx, cfPath, args...)
 	// cloudflared logs to stderr
