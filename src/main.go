@@ -56,8 +56,13 @@ func main() {
 		UsageText: "tunserv [options] [directory] [-- cloudflared args...]",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
-				Name:    "auth",
-				Usage:   "basic auth credentials (user:password)",
+				Name:  "auth",
+				Usage: "basic auth credentials (user:password)",
+			},
+			&cli.BoolFlag{
+				Name:    "quiet",
+				Aliases: []string{"q"},
+				Usage:   "suppress server access logs",
 			},
 		},
 		Arguments: []cli.Argument{
@@ -110,6 +115,10 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	// Start the file server
 	var handler http.Handler = http.FileServer(http.Dir(dir))
 
+	if !cmd.Bool("quiet") {
+		handler = accessLog(handler)
+	}
+
 	if auth := cmd.String("auth"); auth != "" {
 		idx := strings.Index(auth, ":")
 		if idx < 0 {
@@ -152,6 +161,28 @@ func run(ctx context.Context, cmd *cli.Command) error {
 
 	server.Shutdown(context.Background())
 	return nil
+}
+
+func accessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w, status: 200}
+		next.ServeHTTP(rec, r)
+		addr := r.Header.Get("Cf-Connecting-Ip")
+		if addr == "" {
+			addr = r.RemoteAddr
+		}
+		fmt.Printf("%s %s %d %s\n", r.Method, r.URL.Path, rec.status, addr)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
 }
 
 func basicAuth(user, pass string, next http.Handler) http.Handler {
