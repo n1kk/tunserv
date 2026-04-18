@@ -1,0 +1,174 @@
+package main
+
+import (
+	_ "embed"
+	"fmt"
+	"html/template"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+//go:embed template.html
+var listingTemplate string
+
+var tmpl = template.Must(template.New("listing").Parse(listingTemplate))
+
+type listingData struct {
+	Path       string
+	ShowParent bool
+	Entries    []entry
+}
+
+type entry struct {
+	Name    string
+	Href    string
+	Size    string
+	ModTime string
+	IsDir   bool
+	Icon    string
+}
+
+func fileServer(root string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		urlPath := path.Clean(r.URL.Path)
+		if urlPath == "" {
+			urlPath = "/"
+		}
+
+		fullPath := filepath.Join(root, filepath.FromSlash(urlPath))
+
+		// Prevent path traversal
+		if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(root)) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+
+		info, err := os.Stat(fullPath)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+
+		// If it's a file, serve it directly
+		if !info.IsDir() {
+			http.ServeFile(w, r, fullPath)
+			return
+		}
+
+		// Redirect to trailing slash for directories
+		if !strings.HasSuffix(r.URL.Path, "/") {
+			http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
+			return
+		}
+
+		// Check for index.html
+		indexPath := filepath.Join(fullPath, "index.html")
+		if _, err := os.Stat(indexPath); err == nil {
+			http.ServeFile(w, r, indexPath)
+			return
+		}
+
+		// Render directory listing
+		files, err := os.ReadDir(fullPath)
+		if err != nil {
+			http.Error(w, "Failed to read directory", http.StatusInternalServerError)
+			return
+		}
+
+		var entries []entry
+		for _, f := range files {
+			name := f.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+
+			fi, err := f.Info()
+			if err != nil {
+				continue
+			}
+
+			e := entry{
+				Name:    name,
+				Href:    name,
+				ModTime: fi.ModTime().Format(time.DateTime),
+				IsDir:   f.IsDir(),
+			}
+
+			if f.IsDir() {
+				e.Name = name + "/"
+				e.Href = name + "/"
+				e.Icon = "\U0001F4C1"
+				e.Size = "-"
+			} else {
+				e.Icon = fileIcon(name)
+				e.Size = humanSize(fi.Size())
+			}
+
+			entries = append(entries, e)
+		}
+
+		sort.Slice(entries, func(i, j int) bool {
+			if entries[i].IsDir != entries[j].IsDir {
+				return entries[i].IsDir
+			}
+			return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+		})
+
+		data := listingData{
+			Path:       urlPath,
+			ShowParent: urlPath != "/",
+			Entries:    entries,
+		}
+
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		tmpl.Execute(w, data)
+	})
+}
+
+func humanSize(b int64) string {
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+	div, exp := int64(unit), 0
+	for n := b / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
+}
+
+func fileIcon(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".ico", ".bmp":
+		return "\U0001F5BC"
+	case ".mp4", ".webm", ".avi", ".mov", ".mkv":
+		return "\U0001F3AC"
+	case ".mp3", ".wav", ".ogg", ".flac", ".aac":
+		return "\U0001F3B5"
+	case ".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar":
+		return "\U0001F4E6"
+	case ".pdf":
+		return "\U0001F4D5"
+	case ".doc", ".docx", ".odt", ".rtf":
+		return "\U0001F4DD"
+	case ".xls", ".xlsx", ".csv":
+		return "\U0001F4CA"
+	case ".go", ".js", ".ts", ".py", ".rs", ".c", ".h", ".cpp", ".java", ".rb", ".sh", ".bash":
+		return "\U0001F4DC"
+	case ".html", ".css", ".json", ".xml", ".yaml", ".yml", ".toml":
+		return "\U0001F4C4"
+	case ".md", ".txt", ".log":
+		return "\U0001F4C3"
+	case ".exe", ".bin", ".app":
+		return "\u2699"
+	default:
+		return "\U0001F4C4"
+	}
+}

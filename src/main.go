@@ -130,7 +130,7 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	port = listener.Addr().(*net.TCPAddr).Port
 
 	// Start the file server
-	var handler http.Handler = http.FileServer(http.Dir(dir))
+	var handler http.Handler = fileServer(dir)
 
 	if !cmd.Bool("quiet") {
 		handler = accessLog(handler)
