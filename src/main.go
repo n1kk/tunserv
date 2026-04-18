@@ -14,39 +14,54 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+
+	"github.com/urfave/cli/v3"
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "Usage: %s <directory>\n", os.Args[0])
-		os.Exit(1)
+	app := &cli.Command{
+		Name:  "tunserv",
+		Usage: "Serve a directory over a Cloudflare quick tunnel",
+		Arguments: []cli.Argument{
+			&cli.StringArg{
+				Name:      "directory",
+				UsageText: "path to the directory to serve",
+			},
+		},
+		Action: run,
 	}
 
-	dir, err := filepath.Abs(os.Args[1])
+	if err := app.Run(context.Background(), os.Args); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, cmd *cli.Command) error {
+	dir, err := filepath.Abs(cmd.Args().First())
 	if err != nil {
-		log.Fatalf("invalid path: %v", err)
+		return fmt.Errorf("invalid path: %w", err)
 	}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
-		log.Fatalf("%s is not a valid directory", dir)
+		return fmt.Errorf("%s is not a valid directory", dir)
 	}
 
 	// Extract cloudflared binary to a temp file
-	tmpDir, err := os.MkdirTemp("", "cf-tunnel-serv-*")
+	tmpDir, err := os.MkdirTemp("", "tunserv-*")
 	if err != nil {
-		log.Fatalf("failed to create temp dir: %v", err)
+		return fmt.Errorf("failed to create temp dir: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
 	cfPath := filepath.Join(tmpDir, cloudflaredName)
 	if err := os.WriteFile(cfPath, cloudflaredBin, 0o755); err != nil {
-		log.Fatalf("failed to extract cloudflared: %v", err)
+		return fmt.Errorf("failed to extract cloudflared: %w", err)
 	}
 
 	// Find a free port for the file server
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		log.Fatalf("failed to find free port: %v", err)
+		return fmt.Errorf("failed to find free port: %w", err)
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 
@@ -62,7 +77,7 @@ func main() {
 	fmt.Printf("Serving %s on http://127.0.0.1:%d\n", dir, port)
 
 	// Set up context with signal handling
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	sigCh := make(chan os.Signal, 1)
@@ -76,7 +91,7 @@ func main() {
 	// Start cloudflared tunnel
 	tunnelURL, err := startTunnel(ctx, cfPath, port)
 	if err != nil {
-		log.Fatalf("tunnel failed: %v", err)
+		return fmt.Errorf("tunnel failed: %w", err)
 	}
 	fmt.Printf("\n  Tunnel URL: %s\n\n", tunnelURL)
 
@@ -84,6 +99,7 @@ func main() {
 	<-ctx.Done()
 
 	server.Shutdown(context.Background())
+	return nil
 }
 
 func startTunnel(ctx context.Context, cfPath string, port int) (string, error) {
