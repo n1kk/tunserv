@@ -32,6 +32,16 @@ Serving /path/to/public on http://127.0.0.1:54321
 
 Press `Ctrl+C` to stop — this will shut down both the web server and the tunnel.
 
+### Basic authentication
+
+Protect the served directory with basic auth using `--auth`:
+
+```sh
+tunserv --auth user:password ./public
+```
+
+Visitors will be prompted for credentials before accessing any files.
+
 ### Passing arguments to cloudflared
 
 Any arguments after `--` are forwarded directly to the `cloudflared tunnel` command:

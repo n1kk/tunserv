@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"io"
 	"log"
@@ -32,10 +33,33 @@ func main() {
 		}
 	}
 
+	// Reorder so flags come before positional args (urfave/cli requires this)
+	var flags, positional []string
+	flags = append(flags, appArgs[0])
+	for i := 1; i < len(appArgs); i++ {
+		if strings.HasPrefix(appArgs[i], "-") {
+			flags = append(flags, appArgs[i])
+			// consume next element as flag value if it's not another flag
+			if i+1 < len(appArgs) && !strings.HasPrefix(appArgs[i+1], "-") {
+				i++
+				flags = append(flags, appArgs[i])
+			}
+		} else {
+			positional = append(positional, appArgs[i])
+		}
+	}
+	appArgs = append(flags, positional...)
+
 	app := &cli.Command{
 		Name:      "tunserv",
 		Usage:     "Serve a directory over a Cloudflare quick tunnel",
-		UsageText: "tunserv [options] <directory> [-- cloudflared args...]",
+		UsageText: "tunserv [options] [directory] [-- cloudflared args...]",
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "auth",
+				Usage:   "basic auth credentials (user:password)",
+			},
+		},
 		Arguments: []cli.Argument{
 			&cli.StringArg{
 				Name:      "directory",
@@ -51,7 +75,11 @@ func main() {
 }
 
 func run(ctx context.Context, cmd *cli.Command) error {
-	dir, err := filepath.Abs(cmd.Args().First())
+	target := cmd.Args().First()
+	if target == "" {
+		target = "."
+	}
+	dir, err := filepath.Abs(target)
 	if err != nil {
 		return fmt.Errorf("invalid path: %w", err)
 	}
@@ -80,8 +108,18 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	port := listener.Addr().(*net.TCPAddr).Port
 
 	// Start the file server
+	var handler http.Handler = http.FileServer(http.Dir(dir))
+
+	if auth := cmd.String("auth"); auth != "" {
+		idx := strings.Index(auth, ":")
+		if idx < 0 {
+			return fmt.Errorf("--auth must be in user:password format")
+		}
+		handler = basicAuth(auth[:idx], auth[idx+1:], handler)
+	}
+
 	server := &http.Server{
-		Handler: http.FileServer(http.Dir(dir)),
+		Handler: handler,
 	}
 	go func() {
 		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
@@ -114,6 +152,18 @@ func run(ctx context.Context, cmd *cli.Command) error {
 
 	server.Shutdown(context.Background())
 	return nil
+}
+
+func basicAuth(user, pass string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok || subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 || subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="tunserv"`)
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func startTunnel(ctx context.Context, cfPath string, port int, cfArgs []string) (string, error) {

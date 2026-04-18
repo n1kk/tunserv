@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+OUT="build"
+mkdir -p "$OUT"
+
 GOOS=$(go env GOOS)
 GOARCH=$(go env GOARCH)
 
@@ -9,10 +12,9 @@ if [ "$GOOS" = "windows" ]; then
   EXT=".exe"
 fi
 
-DIR="build/${GOOS}-${GOARCH}"
-mkdir -p "$DIR"
+TARGET="tunserv-${GOOS}-${GOARCH}${EXT}"
 
-echo "Building ${GOOS}-${GOARCH} ..."
-GOOS="$GOOS" GOARCH="$GOARCH" go build -o "$DIR/tunserv${EXT}" ./src
+echo "Building $TARGET ..."
+GOOS="$GOOS" GOARCH="$GOARCH" go build -o "$OUT/$TARGET" ./src
 
-echo "Done: $DIR/tunserv${EXT}"
+echo "Done: $OUT/$TARGET"
