@@ -16,7 +16,17 @@ import (
 //go:embed template.html
 var listingTemplate string
 
+//go:embed error.html
+var errorTemplate string
+
 var tmpl = template.Must(template.New("listing").Parse(listingTemplate))
+var errTmpl = template.Must(template.New("error").Parse(errorTemplate))
+
+type errorData struct {
+	Code    int
+	Status  string
+	Message string
+}
 
 type listingData struct {
 	Path       string
@@ -44,13 +54,13 @@ func fileServer(root string) http.Handler {
 
 		// Prevent path traversal
 		if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(root)) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
+			renderError(w, http.StatusForbidden, "You don't have permission to access this path.")
 			return
 		}
 
 		info, err := os.Stat(fullPath)
 		if err != nil {
-			http.NotFound(w, r)
+			renderError(w, http.StatusNotFound, "The requested path could not be found.")
 			return
 		}
 
@@ -76,7 +86,7 @@ func fileServer(root string) http.Handler {
 		// Render directory listing
 		files, err := os.ReadDir(fullPath)
 		if err != nil {
-			http.Error(w, "Failed to read directory", http.StatusInternalServerError)
+			renderError(w, http.StatusInternalServerError, "Failed to read directory.")
 			return
 		}
 
@@ -127,6 +137,16 @@ func fileServer(root string) http.Handler {
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		tmpl.Execute(w, data)
+	})
+}
+
+func renderError(w http.ResponseWriter, code int, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	errTmpl.Execute(w, errorData{
+		Code:    code,
+		Status:  http.StatusText(code),
+		Message: message,
 	})
 }
 

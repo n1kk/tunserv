@@ -209,7 +209,7 @@ func basicAuth(user, pass string, next http.Handler) http.Handler {
 		u, p, ok := r.BasicAuth()
 		if !ok || subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 || subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
 			w.Header().Set("WWW-Authenticate", `Basic realm="tunserv"`)
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			renderError(w, http.StatusUnauthorized, "Valid credentials are required to access this server.")
 			return
 		}
 		next.ServeHTTP(w, r)
