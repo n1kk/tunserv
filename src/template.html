@@ -201,7 +201,7 @@
     {{ range .Entries }}
     <div class="row">
       <div class="cell cell-name{{ if .IsDir }} dir{{ end }}">
-        <span class="icon">{{ .Icon }}</span><a href="{{ .Href }}">{{ .Name }}</a>{{ if not .IsDir }}<a class="dl-link" href="{{ .Href }}?dl" title="Download">&#x2B07;</a>{{ end }}
+        <span class="icon">{{ .Icon }}</span><a href="{{ .Href }}">{{ .Name }}</a><a class="dl-link" href="{{ .Href }}?dl" title="Download{{ if .IsDir }} as zip{{ end }}">&#x2B07;</a>
       </div>
       <div class="cell cell-size">{{ .Size }}</div>
       <div class="cell cell-date">{{ .ModTime }}</div>

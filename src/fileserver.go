@@ -1,9 +1,11 @@
 package main
 
 import (
+	"archive/zip"
 	_ "embed"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"os"
 	"path"
@@ -113,6 +115,12 @@ func fileServer(root string) http.Handler {
 			return
 		}
 
+		// Stream directory as zip archive
+		if r.URL.Query().Has("dl") {
+			streamZip(w, fullPath, info.Name())
+			return
+		}
+
 		// Check for index.html
 		indexPath := filepath.Join(fullPath, "index.html")
 		if _, err := os.Stat(indexPath); err == nil {
@@ -174,6 +182,51 @@ func fileServer(root string) http.Handler {
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		tmpl.Execute(w, data)
+	})
+}
+
+func streamZip(w http.ResponseWriter, dirPath string, name string) {
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
+
+	zw := zip.NewWriter(w)
+	defer zw.Close()
+
+	filepath.Walk(dirPath, func(filePath string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+
+		relPath, err := filepath.Rel(dirPath, filePath)
+		if err != nil {
+			return err
+		}
+
+		// Skip hidden files
+		if strings.HasPrefix(filepath.Base(relPath), ".") {
+			return nil
+		}
+
+		header, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return err
+		}
+		header.Name = filepath.Join(name, relPath)
+		header.Method = zip.Store // no compression
+
+		writer, err := zw.CreateHeader(header)
+		if err != nil {
+			return err
+		}
+
+		f, err := os.Open(filePath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+
+		io.Copy(writer, f)
+		return nil
 	})
 }
 
