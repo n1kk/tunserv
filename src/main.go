@@ -64,6 +64,10 @@ func main() {
 				Aliases: []string{"q"},
 				Usage:   "suppress server access logs",
 			},
+			&cli.BoolFlag{
+				Name:  "no-tun",
+				Usage: "skip tunnel and only start the local server",
+			},
 		},
 		Arguments: []cli.Argument{
 			&cli.StringArg{
@@ -149,12 +153,14 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		cancel()
 	}()
 
-	// Start cloudflared tunnel
-	tunnelURL, err := startTunnel(ctx, cfPath, port, extraArgs)
-	if err != nil {
-		return fmt.Errorf("tunnel failed: %w", err)
+	if !cmd.Bool("no-tun") {
+		// Start cloudflared tunnel
+		tunnelURL, err := startTunnel(ctx, cfPath, port, extraArgs)
+		if err != nil {
+			return fmt.Errorf("tunnel failed: %w", err)
+		}
+		fmt.Printf("\n  Tunnel URL: %s\n\n", tunnelURL)
 	}
-	fmt.Printf("\n  Tunnel URL: %s\n\n", tunnelURL)
 
 	// Wait for context cancellation
 	<-ctx.Done()
@@ -171,7 +177,7 @@ func accessLog(next http.Handler) http.Handler {
 		if addr == "" {
 			addr = r.RemoteAddr
 		}
-		fmt.Printf("%s\t%d\t%s\t%s\n", r.Method, rec.status, r.URL.Path, addr)
+		fmt.Printf("%s [%d] <%s> %s\n", r.Method, rec.status, addr, r.URL.Path)
 	})
 }
 
