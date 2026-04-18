@@ -4,17 +4,43 @@ set -euo pipefail
 OUT="build"
 mkdir -p "$OUT"
 
-GOOS=$(go env GOOS)
-GOARCH=$(go env GOARCH)
+resolve_target() {
+  case "$1" in
+    mac)   echo "darwin arm64" ;;
+    linux) echo "linux amd64" ;;
+    win)   echo "windows amd64" ;;
+    *)     echo ""; return 1 ;;
+  esac
+}
 
-EXT=""
-if [ "$GOOS" = "windows" ]; then
-  EXT=".exe"
+build_target() {
+  local OS="$1"
+  local ARCH="$2"
+  local EXT=""
+  if [ "$OS" = "windows" ]; then
+    EXT=".exe"
+  fi
+
+  local TARGET="tunserv-${OS}-${ARCH}${EXT}"
+  echo "Building $TARGET ..."
+  GOOS="$OS" GOARCH="$ARCH" go build -o "$OUT/$TARGET" ./src
+}
+
+TARGET="${1:-all}"
+ALL=(mac linux win)
+
+if [ "$TARGET" = "all" ]; then
+  for t in "${ALL[@]}"; do
+    build_target $(resolve_target "$t")
+  done
+else
+  resolved=$(resolve_target "$TARGET") || {
+    echo "Unknown target: $TARGET"
+    echo "Available targets: ${ALL[*]} all"
+    exit 1
+  }
+  build_target $resolved
 fi
 
-TARGET="tunserv-${GOOS}-${GOARCH}${EXT}"
-
-echo "Building $TARGET ..."
-GOOS="$GOOS" GOARCH="$GOARCH" go build -o "$OUT/$TARGET" ./src
-
-echo "Done: $OUT/$TARGET"
+echo "Done."
+ls -lh "$OUT/"
