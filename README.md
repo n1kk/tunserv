@@ -5,15 +5,17 @@ A single-binary CLI tool that serves a local directory over a [Cloudflare Quick 
 ## Usage
 
 ```
-tunserv <directory> [-- cloudflared args...]
+tunserv [options] [directory] [-- cloudflared args...]
 ```
+
+The directory argument defaults to the current working directory if omitted.
 
 ### Basic
 
 Serve the current directory:
 
 ```sh
-tunserv .
+tunserv
 ```
 
 Serve a specific folder:
@@ -32,6 +34,16 @@ Serving /path/to/public on http://127.0.0.1:54321
 
 Press `Ctrl+C` to stop — this will shut down both the web server and the tunnel.
 
+### Options
+
+| Flag | Description | 
+|------|-------------|
+| `--auth user:password` | Protect the server with basic authentication |
+| `--port, -p <port>` | Set a specific port (default: random free port) |
+| `--host <addr>` | Bind to a specific interface (default: `127.0.0.1`) |
+| `--quiet, -q` | Suppress server access logs |
+| `--no-tun` | Skip tunnel and only start the local server |
+
 ### Basic authentication
 
 Protect the served directory with basic auth using `--auth`:
@@ -41,6 +53,16 @@ tunserv --auth user:password ./public
 ```
 
 Visitors will be prompted for credentials before accessing any files.
+
+### Local-only server
+
+To skip the Cloudflare tunnel and just run a local file server:
+
+```sh
+tunserv --no-tun ./public
+tunserv --no-tun -p 8080 ./public
+tunserv --no-tun --host 0.0.0.0 -p 8080 ./public
+```
 
 ### Passing arguments to cloudflared
 
@@ -70,16 +92,18 @@ tunserv ./public -- --token <TUNNEL_TOKEN> --protocol http2 --edge-ip-version 4
 
 ## Building
 
-Build for your current platform:
+Build for all supported platforms:
 
 ```sh
 ./build.sh
 ```
 
-Build for all supported platforms (darwin/arm64, linux/amd64, windows/amd64):
+Build for a specific target:
 
 ```sh
-./build-all.sh
+./build.sh mac
+./build.sh linux
+./build.sh win
 ```
 
 Binaries are output to the `build/` directory.
