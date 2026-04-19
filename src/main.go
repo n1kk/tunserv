@@ -67,18 +67,16 @@ func main() {
 				Usage: "basic auth credentials (user:password)",
 			},
 			&cli.BoolFlag{
-				Name:    "quiet",
-				Aliases: []string{"q"},
-				Usage:   "suppress server access logs",
+				Name:  "quiet",
+				Usage: "suppress server access logs",
 			},
 			&cli.BoolFlag{
-				Name:  "no-tun",
+				Name:  "no-tunnel",
 				Usage: "skip tunnel and only start the local server",
 			},
 			&cli.IntFlag{
-				Name:    "port",
-				Aliases: []string{"p"},
-				Usage:   "port for the local server (default: random free port)",
+				Name:  "port",
+				Usage: "port for the local server (default: random free port)",
 			},
 			&cli.StringFlag{
 				Name:  "host",
@@ -86,7 +84,7 @@ func main() {
 				Usage: "host interface to bind to",
 			},
 			&cli.StringFlag{
-				Name:  "template",
+				Name:  "list-template",
 				Usage: "custom listing page template file",
 			},
 			&cli.StringFlag{
@@ -94,9 +92,8 @@ func main() {
 				Usage: "custom error page template file",
 			},
 			&cli.BoolFlag{
-				Name:    "list",
-				Aliases: []string{"l"},
-				Usage:   "enable directory listing",
+				Name:  "list",
+				Usage: "enable directory listing",
 			},
 			&cli.StringSliceFlag{
 				Name:  "proxy",
@@ -143,7 +140,7 @@ func exportTemplates(ctx context.Context, cmd *cli.Command) error {
 }
 
 func run(ctx context.Context, cmd *cli.Command) error {
-	if err := initTemplates(cmd.String("template"), cmd.String("error-template")); err != nil {
+	if err := initTemplates(cmd.String("list-template"), cmd.String("error-template")); err != nil {
 		return err
 	}
 
@@ -242,13 +239,15 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		cancel()
 	}()
 
-	if !cmd.Bool("no-tun") {
-		// Start cloudflared tunnel
+	if !cmd.Bool("no-tunnel") {
+		fmt.Println("Starting tunnel...")
 		tunnelURL, err := startTunnel(ctx, cfPath, port, extraArgs)
 		if err != nil {
 			return fmt.Errorf("tunnel failed: %w", err)
 		}
 		fmt.Printf("\n  Tunnel URL: %s\n\n", tunnelURL)
+	} else {
+		fmt.Println("Tunnel skipped (--no-tunnel)")
 	}
 
 	// Wait for context cancellation
