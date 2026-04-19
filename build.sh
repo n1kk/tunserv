@@ -2,15 +2,24 @@
 set -euo pipefail
 
 OUT="build"
+VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo "dev")}"
+COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")"
 mkdir -p "$OUT"
+
+TARGETS=(mac linux win)
 
 resolve_target() {
   case "$1" in
     mac)   echo "darwin arm64" ;;
     linux) echo "linux amd64" ;;
     win)   echo "windows amd64" ;;
-    *)     echo ""; return 1 ;;
+    all)  echo "all" ;;
+    *)     return 1 ;;
   esac
+}
+
+current_target() {
+  echo "$(go env GOOS) $(go env GOARCH)"
 }
 
 build_target() {
@@ -22,25 +31,48 @@ build_target() {
   fi
 
   local TARGET="tunserv-${OS}-${ARCH}${EXT}"
-  echo "Building $TARGET ..."
-  GOOS="$OS" GOARCH="$ARCH" go build -o "$OUT/$TARGET" ./src
+  echo "Building $TARGET ($MODE) ..."
+  GOOS="$OS" GOARCH="$ARCH" go build "${BUILD_ARGS[@]}" -o "$OUT/$TARGET" ./src
 }
 
-TARGET="${1:-all}"
-ALL=(mac linux win)
+# Args
+TARGET_ARG="${1:-}"
+MODE="${2:-debug}"
 
-if [ "$TARGET" = "all" ]; then
-  for t in "${ALL[@]}"; do
-    build_target $(resolve_target "$t")
-  done
-else
-  resolved=$(resolve_target "$TARGET") || {
-    echo "Unknown target: $TARGET"
-    echo "Available targets: ${ALL[*]} all"
+# Build mode
+case "$MODE" in
+  debug)
+    BUILD_ARGS=(-gcflags "all=-N -l" -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT}")
+    ;;
+  release)
+    BUILD_ARGS=(-ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}")
+    ;;
+  *)
+    echo "Unknown mode: $MODE"
+    echo "Usage: ./build.sh [mac|linux|win|all] [debug|release]"
     exit 1
-  }
-  build_target $resolved
-fi
+    ;;
+esac
+
+# Target
+case "$TARGET_ARG" in
+  "")
+    build_target $(current_target)
+    ;;
+  all)
+    for t in "${TARGETS[@]}"; do
+      build_target $(resolve_target "$t")
+    done
+    ;;
+  *)
+    resolved=$(resolve_target "$TARGET_ARG") || {
+      echo "Unknown target: $TARGET_ARG"
+      echo "Usage: ./build.sh [mac|linux|win|all] [debug|release]"
+      exit 1
+    }
+    build_target $resolved
+    ;;
+esac
 
 echo "Done."
 ls -lh "$OUT/"

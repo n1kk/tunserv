@@ -21,6 +21,10 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// set via -ldflags at build time
+var version = "dev"
+var commit = "unknown"
+
 // holds arguments after "--" to pass to cloudflared
 var extraArgs []string
 
@@ -54,6 +58,7 @@ func main() {
 
 	app := &cli.Command{
 		Name:      "tunserv",
+		Version:   version + " (" + commit + ")",
 		Usage:     "Serve a directory over a Cloudflare quick tunnel",
 		UsageText: "tunserv [options] [directory] [-- cloudflared args...]",
 		Flags: []cli.Flag{
