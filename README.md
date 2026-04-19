@@ -43,6 +43,9 @@ Press `Ctrl+C` to stop — this will shut down both the web server and the tunne
 | `--host <addr>` | Bind to a specific interface (default: `127.0.0.1`) |
 | `--quiet, -q` | Suppress server access logs |
 | `--no-tun` | Skip tunnel and only start the local server |
+| `--proxy /path=http://host:port` | Reverse proxy a subpath to a backend (repeatable) |
+| `--template <file>` | Use a custom listing page template |
+| `--error-template <file>` | Use a custom error page template |
 
 ### Basic authentication
 
@@ -62,6 +65,36 @@ To skip the Cloudflare tunnel and just run a local file server:
 tunserv --no-tun ./public
 tunserv --no-tun -p 8080 ./public
 tunserv --no-tun --host 0.0.0.0 -p 8080 ./public
+```
+
+### Reverse proxy
+
+Proxy API requests to a local backend while serving static files:
+
+```sh
+tunserv --proxy /api=http://localhost:3000 ./public
+```
+
+Multiple proxies can be configured by repeating the flag:
+
+```sh
+tunserv --proxy /api=http://localhost:3000 --proxy /auth=http://localhost:4000 ./public
+```
+
+Requests to `/api/*` are forwarded to the backend with the `/api` prefix stripped. All other requests are served from the static file directory. This is intended for proxying your own local services (e.g. API servers, websocket backends) — proxying to external websites won't work correctly due to absolute redirects and domain-specific headers.
+
+### Custom templates
+
+Export the built-in templates for customization:
+
+```sh
+tunserv export-templates ./my-templates
+```
+
+Then use your modified templates:
+
+```sh
+tunserv --template ./my-templates/template.html --error-template ./my-templates/error.html ./public
 ```
 
 ### Passing arguments to cloudflared
