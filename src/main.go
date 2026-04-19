@@ -9,6 +9,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -85,6 +87,10 @@ func main() {
 			&cli.StringFlag{
 				Name:  "error-template",
 				Usage: "custom error page template file",
+			},
+			&cli.StringSliceFlag{
+				Name:  "proxy",
+				Usage: "reverse proxy a path to a backend (e.g. /api=http://localhost:3000)",
 			},
 		},
 		Commands: []*cli.Command{
@@ -166,8 +172,31 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	}
 	port = listener.Addr().(*net.TCPAddr).Port
 
-	// Start the file server
+	// Set up handler with optional reverse proxies
 	var handler http.Handler = fileServer(dir)
+
+	if proxies := cmd.StringSlice("proxy"); len(proxies) > 0 {
+		mux := http.NewServeMux()
+		for _, p := range proxies {
+			prefix, target, ok := strings.Cut(p, "=")
+			if !ok {
+				return fmt.Errorf("--proxy must be in /path=http://host:port format, got: %s", p)
+			}
+			targetURL, err := url.Parse(target)
+			if err != nil {
+				return fmt.Errorf("invalid proxy target URL %q: %w", target, err)
+			}
+			proxy := httputil.NewSingleHostReverseProxy(targetURL)
+			// Strip the prefix before forwarding
+			stripped := http.StripPrefix(prefix, proxy)
+			mux.Handle(prefix+"/", stripped)
+			mux.Handle(prefix, stripped)
+			fmt.Printf("Proxying %s -> %s\n", prefix, target)
+		}
+		// Fallback to file server for everything else
+		mux.Handle("/", handler)
+		handler = mux
+	}
 
 	if !cmd.Bool("quiet") {
 		handler = accessLog(handler)
