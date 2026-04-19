@@ -189,6 +189,9 @@ func run(ctx context.Context, cmd *cli.Command) error {
 			if !ok {
 				return fmt.Errorf("--proxy must be in /path=http://host:port format, got: %s", p)
 			}
+			if !strings.Contains(target, "://") {
+				target = "http://" + target
+			}
 			targetURL, err := url.Parse(target)
 			if err != nil {
 				return fmt.Errorf("invalid proxy target URL %q: %w", target, err)
