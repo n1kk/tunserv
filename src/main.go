@@ -93,6 +93,11 @@ func main() {
 				Name:  "error-template",
 				Usage: "custom error page template file",
 			},
+			&cli.BoolFlag{
+				Name:    "list",
+				Aliases: []string{"l"},
+				Usage:   "enable directory listing",
+			},
 			&cli.StringSliceFlag{
 				Name:  "proxy",
 				Usage: "reverse proxy a path to a backend (e.g. /api=http://localhost:3000)",
@@ -178,7 +183,7 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	port = listener.Addr().(*net.TCPAddr).Port
 
 	// Set up handler with optional reverse proxies
-	var handler http.Handler = fileServer(dir)
+	var handler http.Handler = fileServer(dir, cmd.Bool("list"))
 
 	if proxies := cmd.StringSlice("proxy"); len(proxies) > 0 {
 		mux := http.NewServeMux()

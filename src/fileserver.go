@@ -79,7 +79,7 @@ type entry struct {
 	Icon    string
 }
 
-func fileServer(root string) http.Handler {
+func fileServer(root string, listing bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		urlPath := path.Clean(r.URL.Path)
 		if urlPath == "" {
@@ -116,7 +116,7 @@ func fileServer(root string) http.Handler {
 		}
 
 		// Stream directory as zip archive
-		if r.URL.Query().Has("dl") {
+		if r.URL.Query().Has("dl") && listing {
 			streamZip(w, fullPath, info.Name())
 			return
 		}
@@ -125,6 +125,11 @@ func fileServer(root string) http.Handler {
 		indexPath := filepath.Join(fullPath, "index.html")
 		if _, err := os.Stat(indexPath); err == nil {
 			http.ServeFile(w, r, indexPath)
+			return
+		}
+
+		if !listing {
+			renderError(w, http.StatusNotFound, "The requested path could not be found.")
 			return
 		}
 
