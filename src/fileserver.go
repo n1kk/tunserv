@@ -116,7 +116,7 @@ func (cache *dirInfoCache) worker() {
 		cache.sem <- struct{}{} // acquire slot
 		go func(job *dirInfoJob) {
 			defer func() { <-cache.sem }() // release slot
-			results, err := dirInfoTree(job.path)
+			results, err := dirInfoTree(job.path, cache)
 			if err != nil {
 				job.err = err
 				close(job.done)
@@ -226,7 +226,7 @@ func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
 
 		// Stream directory as zip archive
 		if r.URL.Query().Has("dl") && listing {
-			streamZip(w, r, fullPath, info.Name(), true)
+			streamZip(w, r, fullPath, info.Name(), true, cache)
 			return
 		}
 
@@ -299,9 +299,14 @@ func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
 	return handler, cache
 }
 
-func streamZip(w http.ResponseWriter, r *http.Request, dirPath string, name string, resumable bool) {
+func streamZip(w http.ResponseWriter, r *http.Request, dirPath string, name string, resumable bool, cache *dirInfoCache) {
 	if resumable {
-		stats, err := dirInfo(dirPath)
+		// Use cache if available, otherwise compute directly
+		var stats dirStats
+		var err error
+		job := cache.subscribe(dirPath)
+		stats, err = cache.wait(r.Context(), job)
+		cache.unsubscribe(job)
 		if err != nil {
 			renderError(w, http.StatusInternalServerError, "Failed to read directory.")
 			return
@@ -386,7 +391,7 @@ func (ds dirStats) ETag() string {
 // dirInfo walks a directory tree and collects file count, total size,
 // and the most recent modification time
 func dirInfo(dirPath string) (dirStats, error) {
-	results, err := dirInfoTree(dirPath)
+	results, err := dirInfoTree(dirPath, nil)
 	if err != nil {
 		return dirStats{}, err
 	}
@@ -395,9 +400,9 @@ func dirInfo(dirPath string) (dirStats, error) {
 
 // dirInfoTree walks a directory tree and returns stats for the root and
 // every subdirectory encountered. One walk computes everything.
-// Each file's size/mtime is attributed to its direct parent, then
-// stats are bubbled up to all ancestors after the walk.
-func dirInfoTree(rootPath string) (map[string]dirStats, error) {
+// If a cache is provided, subdirectories with cached results are used
+// directly and their subtrees are skipped.
+func dirInfoTree(rootPath string, cache *dirInfoCache) (map[string]dirStats, error) {
 	results := make(map[string]dirStats)
 	dirs := []string{} // all directories found, in walk order
 
@@ -412,6 +417,23 @@ func dirInfoTree(rootPath string) (map[string]dirStats, error) {
 			return nil
 		}
 		if fileInfo.IsDir() {
+			// Check cache for completed subdirectory stats
+			if filePath != rootPath && cache != nil {
+				cache.mu.Lock()
+				job, ok := cache.items[filePath]
+				cache.mu.Unlock()
+				if ok {
+					select {
+					case <-job.done:
+						if job.err == nil {
+							dirs = append(dirs, filePath)
+							results[filePath] = job.stats
+							return filepath.SkipDir
+						}
+					default:
+					}
+				}
+			}
 			dirs = append(dirs, filePath)
 			stats := results[filePath]
 			if fileInfo.ModTime().After(stats.LatestMod) {
