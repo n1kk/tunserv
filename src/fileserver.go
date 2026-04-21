@@ -117,8 +117,37 @@ func (cache *dirInfoCache) worker() {
 		cache.sem <- struct{}{} // acquire slot
 		go func(job *dirInfoJob) {
 			defer func() { <-cache.sem }() // release slot
-			job.stats, job.err = dirInfo(job.path)
+			results, err := dirInfoTree(job.path)
+			if err != nil {
+				job.err = err
+				close(job.done)
+				return
+			}
+			job.stats = results[job.path]
 			close(job.done)
+			// Pre-populate cache with subdirectory stats
+			cache.mu.Lock()
+			for dirPath, stats := range results {
+				if dirPath == job.path {
+					continue
+				}
+				if existing, ok := cache.items[dirPath]; ok {
+					// Don't overwrite in-progress or completed jobs
+					select {
+					case <-existing.done:
+					default:
+						continue
+					}
+				}
+				precomputed := &dirInfoJob{
+					path:  dirPath,
+					done:  make(chan struct{}),
+					stats: stats,
+				}
+				close(precomputed.done)
+				cache.items[dirPath] = precomputed
+			}
+			cache.mu.Unlock()
 		}(job)
 	}
 }
@@ -376,8 +405,22 @@ func (ds dirStats) ETag() string {
 // dirInfo walks a directory tree and collects file count, total size,
 // and the most recent modification time
 func dirInfo(dirPath string) (dirStats, error) {
-	var stats dirStats
-	err := filepath.Walk(dirPath, func(filePath string, fileInfo os.FileInfo, err error) error {
+	results, err := dirInfoTree(dirPath)
+	if err != nil {
+		return dirStats{}, err
+	}
+	return results[dirPath], nil
+}
+
+// dirInfoTree walks a directory tree and returns stats for the root and
+// every subdirectory encountered. One walk computes everything.
+// Each file's size/mtime is attributed to its direct parent, then
+// stats are bubbled up to all ancestors after the walk.
+func dirInfoTree(rootPath string) (map[string]dirStats, error) {
+	results := make(map[string]dirStats)
+	dirs := []string{} // all directories found, in walk order
+
+	err := filepath.Walk(rootPath, func(filePath string, fileInfo os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -388,19 +431,47 @@ func dirInfo(dirPath string) (dirStats, error) {
 			return nil
 		}
 		if fileInfo.IsDir() {
+			dirs = append(dirs, filePath)
+			stats := results[filePath]
 			if fileInfo.ModTime().After(stats.LatestMod) {
 				stats.LatestMod = fileInfo.ModTime()
 			}
+			results[filePath] = stats
 			return nil
 		}
+		// Attribute file to its direct parent
+		parent := filepath.Dir(filePath)
+		stats := results[parent]
 		stats.FileCount++
 		stats.TotalSize += fileInfo.Size()
 		if fileInfo.ModTime().After(stats.LatestMod) {
 			stats.LatestMod = fileInfo.ModTime()
 		}
+		results[parent] = stats
 		return nil
 	})
-	return stats, err
+	if err != nil {
+		return nil, err
+	}
+
+	// Bubble up: walk dirs in reverse (deepest first) and add to parent
+	for i := len(dirs) - 1; i >= 0; i-- {
+		dir := dirs[i]
+		if dir == rootPath {
+			continue
+		}
+		parent := filepath.Dir(dir)
+		child := results[dir]
+		p := results[parent]
+		p.FileCount += child.FileCount
+		p.TotalSize += child.TotalSize
+		if child.LatestMod.After(p.LatestMod) {
+			p.LatestMod = child.LatestMod
+		}
+		results[parent] = p
+	}
+
+	return results, nil
 }
 
 // skipWriter discards the first `skip` bytes, then writes

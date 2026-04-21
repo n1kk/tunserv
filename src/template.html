@@ -370,7 +370,7 @@
             info.className = "dir-size-info";
             info.innerHTML =
               '<span class="file-count">' +
-              data.fileCount +
+              data.fileCount.toLocaleString() +
               " files /</span> " +
               data.size;
             btn.replaceWith(info);
