@@ -2,7 +2,9 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
@@ -11,7 +13,10 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -79,7 +84,83 @@ type entry struct {
 	Icon    string
 }
 
+type dirInfoCache struct {
+	mu      sync.Mutex
+	items   map[string]*dirInfoJob
+	sem     chan struct{} // concurrency limiter
+	queue   chan *dirInfoJob
+	maxConc int
+}
+
+type dirInfoJob struct {
+	path    string
+	done    chan struct{}
+	stats   dirStats
+	err     error
+	waiters atomic.Int32
+	started bool
+}
+
+func newDirInfoCache(maxConcurrency int) *dirInfoCache {
+	cache := &dirInfoCache{
+		items:   make(map[string]*dirInfoJob),
+		sem:     make(chan struct{}, maxConcurrency),
+		queue:   make(chan *dirInfoJob, 100),
+		maxConc: maxConcurrency,
+	}
+	go cache.worker()
+	return cache
+}
+
+func (cache *dirInfoCache) worker() {
+	for job := range cache.queue {
+		cache.sem <- struct{}{} // acquire slot
+		go func(job *dirInfoJob) {
+			defer func() { <-cache.sem }() // release slot
+			job.stats, job.err = dirInfo(job.path)
+			close(job.done)
+		}(job)
+	}
+}
+
+// subscribe returns a job for the path, starting computation if needed.
+// The caller must call unsubscribe when done (e.g. client disconnected).
+func (cache *dirInfoCache) subscribe(dirPath string) *dirInfoJob {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+
+	job, ok := cache.items[dirPath]
+	if ok {
+		job.waiters.Add(1)
+		return job
+	}
+
+	job = &dirInfoJob{
+		path: dirPath,
+		done: make(chan struct{}),
+	}
+	job.waiters.Add(1)
+	cache.items[dirPath] = job
+	cache.queue <- job
+	return job
+}
+
+func (cache *dirInfoCache) unsubscribe(job *dirInfoJob) {
+	job.waiters.Add(-1)
+}
+
+// wait blocks until the job is done or the context is cancelled.
+func (cache *dirInfoCache) wait(ctx context.Context, job *dirInfoJob) (dirStats, error) {
+	select {
+	case <-job.done:
+		return job.stats, job.err
+	case <-ctx.Done():
+		return dirStats{}, ctx.Err()
+	}
+}
+
 func fileServer(root string, listing bool) http.Handler {
+	cache := newDirInfoCache(10)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		urlPath := path.Clean(r.URL.Path)
 		if urlPath == "" {
@@ -115,9 +196,28 @@ func fileServer(root string, listing bool) http.Handler {
 			return
 		}
 
+		// return directory stats as JSON (long-poll)
+		if r.URL.Query().Has("info") && listing {
+			job := cache.subscribe(fullPath)
+			stats, err := cache.wait(r.Context(), job)
+			if err != nil {
+				cache.unsubscribe(job)
+				// client disconnected
+				return
+			}
+			cache.unsubscribe(job)
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"fileCount": stats.FileCount,
+				"totalSize": stats.TotalSize,
+				"size":      humanSize(stats.TotalSize),
+			})
+			return
+		}
+
 		// Stream directory as zip archive
 		if r.URL.Query().Has("dl") && listing {
-			streamZip(w, fullPath, info.Name())
+			streamZip(w, r, fullPath, info.Name(), true)
 			return
 		}
 
@@ -189,15 +289,44 @@ func fileServer(root string, listing bool) http.Handler {
 	})
 }
 
-func streamZip(w http.ResponseWriter, dirPath string, name string) {
+func streamZip(w http.ResponseWriter, r *http.Request, dirPath string, name string, resumable bool) {
+	if resumable {
+		stats, err := dirInfo(dirPath)
+		if err != nil {
+			renderError(w, http.StatusInternalServerError, "Failed to read directory.")
+			return
+		}
+		etag := stats.ETag()
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("ETag", etag)
+
+		if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
+			ifRange := r.Header.Get("If-Range")
+			if ifRange == "" || ifRange == etag {
+				offset, err := parseRangeOffset(rangeHeader)
+				if err == nil && offset > 0 {
+					w.Header().Set("Content-Type", "application/zip")
+					w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
+					w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-/*", offset))
+					w.WriteHeader(http.StatusPartialContent)
+					writeZip(&skipWriter{dest: w, remaining: offset}, dirPath, name)
+					return
+				}
+			}
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
+	writeZip(w, dirPath, name)
+}
 
-	zw := zip.NewWriter(w)
-	defer zw.Close()
+func writeZip(dest io.Writer, dirPath string, name string) {
+	zipWriter := zip.NewWriter(dest)
+	defer zipWriter.Close()
 
-	filepath.Walk(dirPath, func(filePath string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
+	filepath.Walk(dirPath, func(filePath string, fileInfo os.FileInfo, err error) error {
+		if err != nil || fileInfo.IsDir() {
 			return err
 		}
 
@@ -211,27 +340,102 @@ func streamZip(w http.ResponseWriter, dirPath string, name string) {
 			return nil
 		}
 
-		header, err := zip.FileInfoHeader(info)
+		header, err := zip.FileInfoHeader(fileInfo)
 		if err != nil {
 			return err
 		}
 		header.Name = filepath.Join(name, relPath)
 		header.Method = zip.Store // no compression
 
-		writer, err := zw.CreateHeader(header)
+		entry, err := zipWriter.CreateHeader(header)
 		if err != nil {
 			return err
 		}
 
-		f, err := os.Open(filePath)
+		file, err := os.Open(filePath)
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer file.Close()
 
-		io.Copy(writer, f)
+		io.Copy(entry, file)
 		return nil
 	})
+}
+
+type dirStats struct {
+	FileCount int
+	TotalSize int64
+	LatestMod time.Time
+}
+
+func (ds dirStats) ETag() string {
+	return fmt.Sprintf(`"%d-%x"`, ds.TotalSize, ds.LatestMod.UnixNano())
+}
+
+// dirInfo walks a directory tree and collects file count, total size,
+// and the most recent modification time
+func dirInfo(dirPath string) (dirStats, error) {
+	var stats dirStats
+	err := filepath.Walk(dirPath, func(filePath string, fileInfo os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(filepath.Base(filePath), ".") {
+			if fileInfo.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if fileInfo.IsDir() {
+			if fileInfo.ModTime().After(stats.LatestMod) {
+				stats.LatestMod = fileInfo.ModTime()
+			}
+			return nil
+		}
+		stats.FileCount++
+		stats.TotalSize += fileInfo.Size()
+		if fileInfo.ModTime().After(stats.LatestMod) {
+			stats.LatestMod = fileInfo.ModTime()
+		}
+		return nil
+	})
+	return stats, err
+}
+
+// skipWriter discards the first `skip` bytes, then writes
+// the rest to the underlying writer
+type skipWriter struct {
+	dest      io.Writer
+	remaining int64
+}
+
+func (sw *skipWriter) Write(data []byte) (int, error) {
+	if sw.remaining <= 0 {
+		return sw.dest.Write(data)
+	}
+	total := len(data)
+	if int64(total) <= sw.remaining {
+		sw.remaining -= int64(total)
+		return total, nil
+	}
+	skipped := sw.remaining
+	sw.remaining = 0
+	written, err := sw.dest.Write(data[skipped:])
+	return int(skipped) + written, err
+}
+
+func parseRangeOffset(header string) (int64, error) {
+	// Range: bytes=12345-
+	if !strings.HasPrefix(header, "bytes=") {
+		return 0, fmt.Errorf("invalid range header")
+	}
+	spec := strings.TrimPrefix(header, "bytes=")
+	dash := strings.IndexByte(spec, '-')
+	if dash < 1 {
+		return 0, fmt.Errorf("invalid range spec")
+	}
+	return strconv.ParseInt(spec[:dash], 10, 64)
 }
 
 func renderError(w http.ResponseWriter, code int, message string) {

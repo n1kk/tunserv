@@ -1,237 +1,380 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ .Path }}</title>
-<style>
-  :root, [data-theme="light"] {
-    --bg: #f5f5f5;
-    --text: #1a1a1a;
-    --text-secondary: #666;
-    --text-muted: #999;
-    --border: #e0e0e0;
-    --hover: #eaeaea;
-    --link: #2563eb;
-    --link-dir: #1d4ed8;
-    --header-border: #ccc;
-  }
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ .Path }}</title>
+    <style>
+      :root,
+      [data-theme="light"] {
+        --bg: #f5f5f5;
+        --text: #1a1a1a;
+        --text-secondary: #666;
+        --text-muted: #999;
+        --border: #e0e0e0;
+        --hover: #eaeaea;
+        --link: #2563eb;
+        --link-dir: #1d4ed8;
+        --header-border: #ccc;
+      }
 
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #0a0a0a;
-      --text: #e0e0e0;
-      --text-secondary: #888;
-      --text-muted: #666;
-      --border: #161616;
-      --hover: #161616;
-      --link: #7cacf8;
-      --link-dir: #8bc6fc;
-      --header-border: #222;
-    }
-  }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #0a0a0a;
+          --text: #e0e0e0;
+          --text-secondary: #888;
+          --text-muted: #666;
+          --border: #161616;
+          --hover: #161616;
+          --link: #7cacf8;
+          --link-dir: #8bc6fc;
+          --header-border: #222;
+        }
+      }
 
-  [data-theme="dark"] {
-    --bg: #0a0a0a;
-    --text: #e0e0e0;
-    --text-secondary: #888;
-    --text-muted: #666;
-    --border: #161616;
-    --hover: #161616;
-    --link: #7cacf8;
-    --link-dir: #8bc6fc;
-    --header-border: #222;
-  }
+      [data-theme="dark"] {
+        --bg: #0a0a0a;
+        --text: #e0e0e0;
+        --text-secondary: #888;
+        --text-muted: #666;
+        --border: #161616;
+        --hover: #161616;
+        --link: #7cacf8;
+        --link-dir: #8bc6fc;
+        --header-border: #222;
+      }
 
-  * { margin: 0; padding: 0; box-sizing: border-box; }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
 
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    padding: 2rem;
-    min-height: 100vh;
-  }
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        padding: 2rem;
+        min-height: 100vh;
+      }
 
-  .header {
-    margin-bottom: 1.5rem;
-    padding-bottom: 1rem;
-    border-bottom: 1px solid var(--header-border);
-  }
+      .header {
+        margin-bottom: 1.5rem;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--header-border);
+      }
 
-  .header h1 {
-    font-size: 1.1rem;
-    font-weight: 400;
-    color: var(--text-secondary);
-    font-family: monospace;
-  }
+      .header h1 {
+        font-size: 1.1rem;
+        font-weight: 400;
+        color: var(--text-secondary);
+        font-family: monospace;
+      }
 
-  .header h1 span {
-    color: var(--text);
-  }
+      .header h1 span {
+        color: var(--text);
+      }
 
-  .listing {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 0;
-    font-size: 0.9rem;
-  }
+      .listing {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 0;
+        font-size: 0.9rem;
+      }
 
-  .listing .row {
-    display: contents;
-  }
+      .listing .row {
+        display: contents;
+      }
 
-  .listing .row:hover > * {
-    background: var(--hover);
-  }
+      .listing .row:hover > * {
+        background: var(--hover);
+      }
 
-  .listing .cell {
-    padding: 0.5rem 1rem;
-    border-bottom: 1px solid var(--border);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+      .listing .cell {
+        padding: 0.5rem 1rem;
+        border-bottom: 1px solid var(--border);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
 
-  .listing .cell:first-child {
-    border-radius: 4px 0 0 4px;
-  }
+      .listing .cell:first-child {
+        border-radius: 4px 0 0 4px;
+      }
 
-  .listing .cell:last-child {
-    border-radius: 0 4px 4px 0;
-  }
+      .listing .cell:last-child {
+        border-radius: 0 4px 4px 0;
+      }
 
-  .cell-name a {
-    color: var(--link);
-    text-decoration: none;
-  }
+      .cell-name a {
+        color: var(--link);
+        text-decoration: none;
+      }
 
-  .cell-name a:hover {
-    text-decoration: underline;
-  }
+      .cell-name a:hover {
+        text-decoration: underline;
+      }
 
-  .cell-name .icon {
-    margin-right: 0.5rem;
-    display: inline-block;
-    width: 1.2em;
-    text-align: center;
-  }
+      .cell-name .icon {
+        margin-right: 0.5rem;
+        display: inline-block;
+        width: 1.2em;
+        text-align: center;
+      }
 
-  .cell-name.dir a {
-    color: var(--link-dir);
-  }
+      .cell-name.dir a {
+        color: var(--link-dir);
+      }
 
-  .cell-size {
-    color: var(--text-secondary);
-    text-align: right;
-    font-family: monospace;
-  }
+      .cell-size {
+        color: var(--text-secondary);
+        text-align: right;
+        font-family: monospace;
+      }
 
-  .cell-date {
-    color: var(--text-muted);
-    text-align: right;
-    font-family: monospace;
-  }
+      .cell-date {
+        color: var(--text-muted);
+        text-align: right;
+        font-family: monospace;
+      }
 
-  .dl-link {
-    color: var(--text-muted);
-    text-decoration: none;
-    margin-left: 0.5rem;
-    font-size: 0.85rem;
-  }
+      .dl-link {
+        color: var(--text-muted);
+        text-decoration: none;
+        margin-left: 0.5rem;
+        font-size: 0.85rem;
+      }
 
-  .dl-link:hover {
-    color: var(--link);
-  }
+      .dl-link:hover {
+        color: var(--link);
+      }
 
-  .listing .header-row {
-    display: contents;
-  }
+      .dir-size-btn {
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        cursor: pointer;
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        padding: 0 0.3rem;
+        line-height: 1.4;
+      }
 
-  .listing .header-row > * {
-    padding: 0.4rem 1rem 0.6rem;
-    color: var(--text-muted);
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    border-bottom: 1px solid var(--header-border);
-  }
+      .dir-size-btn:hover {
+        border-color: var(--text-secondary);
+        color: var(--text-secondary);
+      }
 
-  .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
+      .dir-size-info {
+        font-size: inherit;
+      }
 
-  .theme-toggle {
-    background: none;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.3rem 0.6rem;
-    cursor: pointer;
-    font-size: 1.1rem;
-    line-height: 1;
-    color: var(--text-secondary);
-    transition: border-color 0.2s;
-  }
+      .dir-size-info .file-count {
+        color: var(--text-muted);
+      }
 
-  .theme-toggle:hover {
-    border-color: var(--text-secondary);
-  }
-</style>
-</head>
-<body>
-  <div class="header">
-    <h1>Index of <span>{{ .Path }}</span></h1>
-    <button class="theme-toggle" onclick="toggleTheme()" title="Toggle theme"></button>
-  </div>
-  <div class="listing">
-    <div class="header-row">
-      <div class="cell">Name</div>
-      <div class="cell cell-size">Size</div>
-      <div class="cell cell-date">Modified</div>
-    </div>
-    {{ if .ShowParent }}
-    <div class="row">
-      <div class="cell cell-name dir"><span class="icon">..</span><a href="../">..</a></div>
-      <div class="cell cell-size"></div>
-      <div class="cell cell-date"></div>
-    </div>
-    {{ end }}
-    {{ range .Entries }}
-    <div class="row">
-      <div class="cell cell-name{{ if .IsDir }} dir{{ end }}">
-        <span class="icon">{{ .Icon }}</span><a href="{{ .Href }}">{{ .Name }}</a><a class="dl-link" href="{{ .Href }}?dl" title="Download{{ if .IsDir }} as zip{{ end }}">&#x2B07;</a>
+      .dir-size-loading {
+        animation: pulse 1.5s ease-in-out infinite;
+        will-change: opacity;
+      }
+
+      @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.3; }
+      }
+
+      .size-header-btn {
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        cursor: pointer;
+        font-size: inherit;
+        color: inherit;
+        padding: 0.1rem 0.4rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+
+      .size-header-btn:hover {
+        border-color: var(--text-secondary);
+      }
+
+      .size-header-btn.active {
+        border-color: var(--link);
+        color: var(--link);
+      }
+
+      .listing .header-row {
+        display: contents;
+      }
+
+      .listing .header-row > * {
+        padding: 0.4rem 1rem 0.6rem;
+        color: var(--text-muted);
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        border-bottom: 1px solid var(--header-border);
+      }
+
+      .header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .toolbar {
+        display: flex;
+        gap: 0.4rem;
+      }
+
+      .toolbar button {
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 0.3rem 0.6rem;
+        cursor: pointer;
+        font-size: 1.1rem;
+        line-height: 1;
+        color: var(--text-secondary);
+        transition: border-color 0.2s;
+      }
+
+      .toolbar button:hover {
+        border-color: var(--text-secondary);
+      }
+
+      .toolbar button.active {
+        border-color: var(--link);
+        color: var(--link);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <h1>Index of <span>{{ .Path }}</span></h1>
+      <div class="toolbar">
+        <button
+          id="theme-toggle"
+          onclick="toggleTheme()"
+          title="Toggle theme"
+        ></button>
       </div>
-      <div class="cell cell-size">{{ .Size }}</div>
-      <div class="cell cell-date">{{ .ModTime }}</div>
     </div>
-    {{ end }}
-  </div>
-<script>
-  function getSystemTheme() {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
+    <div class="listing">
+      <div class="header-row">
+        <div class="cell">Name</div>
+        <div class="cell cell-size"><button class="size-header-btn" id="size-auto-toggle" onclick="toggleAutoSize()" title="Toggle auto folder sizes">Size</button></div>
+        <div class="cell cell-date">Modified</div>
+      </div>
+      {{ if .ShowParent }}
+      <div class="row">
+        <div class="cell cell-name dir">
+          <span class="icon">..</span><a href="../">..</a>
+        </div>
+        <div class="cell cell-size"></div>
+        <div class="cell cell-date"></div>
+      </div>
+      {{ end }} {{ range .Entries }}
+      <div class="row">
+        <div class="cell cell-name{{ if .IsDir }} dir{{ end }}">
+          <span class="icon">{{ .Icon }}</span
+          ><a href="{{ .Href }}">{{ .Name }}</a><a
+            class="dl-link"
+            href="{{ .Href }}?dl"
+            title="Download{{ if .IsDir }} as zip{{ end }}"
+            >&#x2B07;</a
+          >
+        </div>
+        <div class="cell cell-size">{{ if .IsDir }}<button class="dir-size-btn" data-href="{{ .Href }}" onclick="fetchDirSize(this, '{{ .Href }}')" title="Show folder size">size?</button>{{ else }}{{ .Size }}{{ end }}</div>
+        <div class="cell cell-date">{{ .ModTime }}</div>
+      </div>
+      {{ end }}
+    </div>
+    <script>
+      function getSystemTheme() {
+        return window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
+      }
 
-  function getEffectiveTheme() {
-    return document.documentElement.getAttribute('data-theme') || getSystemTheme();
-  }
+      function getEffectiveTheme() {
+        return (
+          document.documentElement.getAttribute("data-theme") ||
+          getSystemTheme()
+        );
+      }
 
-  function updateToggle() {
-    document.querySelector('.theme-toggle').textContent = getEffectiveTheme() === 'dark' ? '\u2600' : '\u263E';
-  }
+      function updateThemeToggle() {
+        document.getElementById("theme-toggle").textContent =
+          getEffectiveTheme() === "dark" ? "\u2600" : "\u263E";
+      }
 
-  function toggleTheme() {
-    var next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('theme', next);
-    updateToggle();
-  }
+      function toggleTheme() {
+        var next = getEffectiveTheme() === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        localStorage.setItem("theme", next);
+        updateThemeToggle();
+      }
 
-  // Apply saved preference
-  var saved = localStorage.getItem('theme');
-  if (saved) document.documentElement.setAttribute('data-theme', saved);
-  updateToggle();
-</script>
-</body>
+      function fetchDirSize(btn, href) {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.textContent = "...";
+        btn.classList.add("dir-size-loading");
+        var controller = new AbortController();
+        window.addEventListener("beforeunload", function() { controller.abort(); });
+        fetch(href + "?info", { signal: controller.signal })
+          .then(function(res) {
+            if (!res.ok) throw new Error(res.statusText);
+            return res.json();
+          })
+          .then(function(data) {
+            var info = document.createElement("span");
+            info.className = "dir-size-info";
+            info.innerHTML = "<span class=\"file-count\">" + data.fileCount + " files /</span> " + data.size;
+            btn.replaceWith(info);
+          })
+          .catch(function(err) {
+            if (err.name === "AbortError") return;
+            btn.classList.remove("dir-size-loading");
+            btn.textContent = "\u26A0";
+            btn.title = "Failed to load folder size";
+            btn.disabled = false;
+            btn.style.color = "#b58900";
+            btn.style.borderColor = "#b58900";
+          });
+      }
+
+      function toggleAutoSize() {
+        var active = localStorage.getItem("autosize") === "1";
+        if (active) {
+          localStorage.removeItem("autosize");
+          document.getElementById("size-auto-toggle").classList.remove("active");
+        } else {
+          localStorage.setItem("autosize", "1");
+          document.getElementById("size-auto-toggle").classList.add("active");
+          fetchAllDirSizes();
+        }
+      }
+
+      function fetchAllDirSizes() {
+        document.querySelectorAll(".dir-size-btn").forEach(function(btn) {
+          if (!btn.disabled) {
+            fetchDirSize(btn, btn.getAttribute("data-href"));
+          }
+        });
+      }
+
+      // Apply saved preferences
+      var saved = localStorage.getItem("theme");
+      if (saved) document.documentElement.setAttribute("data-theme", saved);
+      updateThemeToggle();
+      if (localStorage.getItem("autosize") === "1") {
+        document.getElementById("size-auto-toggle").classList.add("active");
+        fetchAllDirSizes();
+      }
+    </script>
+  </body>
 </html>
