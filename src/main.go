@@ -208,6 +208,9 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		handler = mux
 	}
 
+	startStatsSampler()
+	handler = withStats(handler)
+
 	if !cmd.Bool("quiet") {
 		handler = accessLog(handler)
 	}

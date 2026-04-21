@@ -180,8 +180,13 @@
       }
 
       @keyframes pulse {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.3; }
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.3;
+        }
       }
 
       .size-header-btn {
@@ -227,6 +232,14 @@
       .toolbar {
         display: flex;
         gap: 0.4rem;
+        align-items: center;
+      }
+
+      .server-stats {
+        font-size: 0.75rem;
+        font-family: monospace;
+        color: var(--text-muted);
+        margin-right: 0.5rem;
       }
 
       .toolbar button {
@@ -255,6 +268,7 @@
     <div class="header">
       <h1>Index of <span>{{ .Path }}</span></h1>
       <div class="toolbar">
+        <span class="server-stats" id="server-stats"></span>
         <button
           id="theme-toggle"
           onclick="toggleTheme()"
@@ -265,7 +279,16 @@
     <div class="listing">
       <div class="header-row">
         <div class="cell">Name</div>
-        <div class="cell cell-size"><button class="size-header-btn" id="size-auto-toggle" onclick="toggleAutoSize()" title="Toggle auto folder sizes">Size</button></div>
+        <div class="cell cell-size">
+          <button
+            class="size-header-btn"
+            id="size-auto-toggle"
+            onclick="toggleAutoSize()"
+            title="Toggle auto folder sizes"
+          >
+            Size
+          </button>
+        </div>
         <div class="cell cell-date">Modified</div>
       </div>
       {{ if .ShowParent }}
@@ -280,14 +303,24 @@
       <div class="row">
         <div class="cell cell-name{{ if .IsDir }} dir{{ end }}">
           <span class="icon">{{ .Icon }}</span
-          ><a href="{{ .Href }}">{{ .Name }}</a><a
+          ><a href="{{ .Href }}">{{ .Name }}</a
+          ><a
             class="dl-link"
             href="{{ .Href }}?dl"
             title="Download{{ if .IsDir }} as zip{{ end }}"
             >&#x2B07;</a
           >
         </div>
-        <div class="cell cell-size">{{ if .IsDir }}<button class="dir-size-btn" data-href="{{ .Href }}" onclick="fetchDirSize(this, '{{ .Href }}')" title="Show folder size">size?</button>{{ else }}{{ .Size }}{{ end }}</div>
+        <div class="cell cell-size">
+          {{ if .IsDir }}<button
+            class="dir-size-btn"
+            data-href="{{ .Href }}"
+            onclick="fetchDirSize(this, '{{ .Href }}')"
+            title="Show folder size"
+          >
+            size?</button
+          >{{ else }}{{ .Size }}{{ end }}
+        </div>
         <div class="cell cell-date">{{ .ModTime }}</div>
       </div>
       {{ end }}
@@ -324,19 +357,25 @@
         btn.textContent = "...";
         btn.classList.add("dir-size-loading");
         var controller = new AbortController();
-        window.addEventListener("beforeunload", function() { controller.abort(); });
+        window.addEventListener("beforeunload", function () {
+          controller.abort();
+        });
         fetch(href + "?info", { signal: controller.signal })
-          .then(function(res) {
+          .then(function (res) {
             if (!res.ok) throw new Error(res.statusText);
             return res.json();
           })
-          .then(function(data) {
+          .then(function (data) {
             var info = document.createElement("span");
             info.className = "dir-size-info";
-            info.innerHTML = "<span class=\"file-count\">" + data.fileCount + " files /</span> " + data.size;
+            info.innerHTML =
+              '<span class="file-count">' +
+              data.fileCount +
+              " files /</span> " +
+              data.size;
             btn.replaceWith(info);
           })
-          .catch(function(err) {
+          .catch(function (err) {
             if (err.name === "AbortError") return;
             btn.classList.remove("dir-size-loading");
             btn.textContent = "\u26A0";
@@ -351,7 +390,9 @@
         var active = localStorage.getItem("autosize") === "1";
         if (active) {
           localStorage.removeItem("autosize");
-          document.getElementById("size-auto-toggle").classList.remove("active");
+          document
+            .getElementById("size-auto-toggle")
+            .classList.remove("active");
         } else {
           localStorage.setItem("autosize", "1");
           document.getElementById("size-auto-toggle").classList.add("active");
@@ -360,7 +401,7 @@
       }
 
       function fetchAllDirSizes() {
-        document.querySelectorAll(".dir-size-btn").forEach(function(btn) {
+        document.querySelectorAll(".dir-size-btn").forEach(function (btn) {
           if (!btn.disabled) {
             fetchDirSize(btn, btn.getAttribute("data-href"));
           }
@@ -375,6 +416,27 @@
         document.getElementById("size-auto-toggle").classList.add("active");
         fetchAllDirSizes();
       }
+
+      function pollStats() {
+        fetch("/~stats")
+          .then(function (res) {
+            return res.json();
+          })
+          .then(function (data) {
+            document.getElementById("server-stats").textContent =
+              "cpu " +
+              data.cpuPercent.toFixed(1) +
+              "%" +
+              " \u2502 mem " +
+              data.heapMB.toFixed(1) +
+              "MB" +
+              " \u2502 gr " +
+              data.goroutines;
+          })
+          .catch(function () {});
+      }
+      pollStats();
+      setInterval(pollStats, 3000);
     </script>
   </body>
 </html>
