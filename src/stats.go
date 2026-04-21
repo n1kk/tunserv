@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,13 +50,43 @@ type statsResponse struct {
 	CPUPercent float64 `json:"cpuPercent"`
 }
 
-func withStats(next http.Handler) http.Handler {
+func withSystemRoutes(next http.Handler, root string, cache *dirInfoCache) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/~stats" {
 			statsHandler(w, r)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/~size/") {
+			sizeHandler(w, r, root, cache)
+			return
+		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+func sizeHandler(w http.ResponseWriter, r *http.Request, root string, cache *dirInfoCache) {
+	dirPath := strings.TrimPrefix(r.URL.Path, "/~size")
+	fullPath := filepath.Join(root, filepath.FromSlash(dirPath))
+
+	// Prevent path traversal
+	if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(root)) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	job := cache.subscribe(fullPath)
+	stats, err := cache.wait(r.Context(), job)
+	if err != nil {
+		cache.unsubscribe(job)
+		return
+	}
+	cache.unsubscribe(job)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"fileCount": stats.FileCount,
+		"totalSize": stats.TotalSize,
+		"size":      humanSize(stats.TotalSize),
 	})
 }
 

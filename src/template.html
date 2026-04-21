@@ -360,7 +360,8 @@
         window.addEventListener("beforeunload", function () {
           controller.abort();
         });
-        fetch(href + "?info", { signal: controller.signal })
+        var absPath = new URL(href, location.href).pathname;
+        fetch("/~size" + absPath, { signal: controller.signal })
           .then(function (res) {
             if (!res.ok) throw new Error(res.statusText);
             return res.json();

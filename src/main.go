@@ -180,7 +180,8 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	port = listener.Addr().(*net.TCPAddr).Port
 
 	// Set up handler with optional reverse proxies
-	var handler http.Handler = fileServer(dir, cmd.Bool("list"))
+	fsHandler, sizeCache := fileServer(dir, cmd.Bool("list"))
+	var handler http.Handler = fsHandler
 
 	if proxies := cmd.StringSlice("proxy"); len(proxies) > 0 {
 		mux := http.NewServeMux()
@@ -209,7 +210,7 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	startStatsSampler()
-	handler = withStats(handler)
+	handler = withSystemRoutes(handler, dir, sizeCache)
 
 	if !cmd.Bool("quiet") {
 		handler = accessLog(handler)
@@ -267,6 +268,10 @@ func accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &statusRecorder{ResponseWriter: w, status: 200}
 		next.ServeHTTP(rec, r)
+		// Skip internal system routes from logs
+		if strings.HasPrefix(r.URL.Path, "/~") {
+			return
+		}
 		addr := r.Header.Get("Cf-Connecting-Ip")
 		if addr == "" {
 			addr = r.RemoteAddr

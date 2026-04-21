@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"context"
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
@@ -188,9 +187,9 @@ func (cache *dirInfoCache) wait(ctx context.Context, job *dirInfoJob) (dirStats,
 	}
 }
 
-func fileServer(root string, listing bool) http.Handler {
+func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
 	cache := newDirInfoCache(10)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		urlPath := path.Clean(r.URL.Path)
 		if urlPath == "" {
 			urlPath = "/"
@@ -222,25 +221,6 @@ func fileServer(root string, listing bool) http.Handler {
 		// Redirect to trailing slash for directories
 		if !strings.HasSuffix(r.URL.Path, "/") {
 			http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
-			return
-		}
-
-		// return directory stats as JSON (long-poll)
-		if r.URL.Query().Has("info") && listing {
-			job := cache.subscribe(fullPath)
-			stats, err := cache.wait(r.Context(), job)
-			if err != nil {
-				cache.unsubscribe(job)
-				// client disconnected
-				return
-			}
-			cache.unsubscribe(job)
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]interface{}{
-				"fileCount": stats.FileCount,
-				"totalSize": stats.TotalSize,
-				"size":      humanSize(stats.TotalSize),
-			})
 			return
 		}
 
@@ -316,6 +296,7 @@ func fileServer(root string, listing bool) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		tmpl.Execute(w, data)
 	})
+	return handler, cache
 }
 
 func streamZip(w http.ResponseWriter, r *http.Request, dirPath string, name string, resumable bool) {
