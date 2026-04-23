@@ -89,23 +89,26 @@ type dirInfoCache struct {
 	sem     chan struct{} // concurrency limiter
 	queue   chan *dirInfoJob
 	maxConc int
+	maxSize int
 }
 
 type dirInfoJob struct {
-	path    string
-	done    chan struct{}
-	stats   dirStats
-	err     error
-	waiters atomic.Int32
-	started bool
+	path         string
+	done         chan struct{}
+	stats        dirStats
+	err          error
+	waiters      atomic.Int32
+	started      bool
+	lastAccessed time.Time
 }
 
-func newDirInfoCache(maxConcurrency int) *dirInfoCache {
+func newDirInfoCache(maxConcurrency, maxSize int) *dirInfoCache {
 	cache := &dirInfoCache{
 		items:   make(map[string]*dirInfoJob),
 		sem:     make(chan struct{}, maxConcurrency),
 		queue:   make(chan *dirInfoJob, 100),
 		maxConc: maxConcurrency,
+		maxSize: maxSize,
 	}
 	go cache.worker()
 	return cache
@@ -139,9 +142,10 @@ func (cache *dirInfoCache) worker() {
 					}
 				}
 				precomputed := &dirInfoJob{
-					path:  dirPath,
-					done:  make(chan struct{}),
-					stats: stats,
+					path:         dirPath,
+					done:         make(chan struct{}),
+					stats:        stats,
+					lastAccessed: time.Now(),
 				}
 				close(precomputed.done)
 				cache.items[dirPath] = precomputed
@@ -157,20 +161,59 @@ func (cache *dirInfoCache) subscribe(dirPath string) *dirInfoJob {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 
+	now := time.Now()
+
 	job, ok := cache.items[dirPath]
 	if ok {
+		job.lastAccessed = now
 		job.waiters.Add(1)
 		return job
 	}
 
+	cache.evictLocked()
+
 	job = &dirInfoJob{
-		path: dirPath,
-		done: make(chan struct{}),
+		path:         dirPath,
+		done:         make(chan struct{}),
+		lastAccessed: now,
 	}
 	job.waiters.Add(1)
 	cache.items[dirPath] = job
 	cache.queue <- job
 	return job
+}
+
+// evictLocked removes the least-recently-accessed completed entry if at capacity.
+// Must be called with cache.mu held.
+func (cache *dirInfoCache) evictLocked() {
+	if len(cache.items) < cache.maxSize {
+		return
+	}
+
+	var oldestPath string
+	var oldestTime time.Time
+	first := true
+
+	for path, job := range cache.items {
+		// only evict completed jobs with no active waiters
+		select {
+		case <-job.done:
+		default:
+			continue
+		}
+		if job.waiters.Load() > 0 {
+			continue
+		}
+		if first || job.lastAccessed.Before(oldestTime) {
+			oldestPath = path
+			oldestTime = job.lastAccessed
+			first = false
+		}
+	}
+
+	if !first {
+		delete(cache.items, oldestPath)
+	}
 }
 
 func (cache *dirInfoCache) unsubscribe(job *dirInfoJob) {
@@ -188,7 +231,7 @@ func (cache *dirInfoCache) wait(ctx context.Context, job *dirInfoJob) (dirStats,
 }
 
 func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
-	cache := newDirInfoCache(10)
+	cache := newDirInfoCache(10, 500)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		urlPath := path.Clean(r.URL.Path)
 		if urlPath == "" {
