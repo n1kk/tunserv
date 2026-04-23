@@ -312,14 +312,14 @@
           >
         </div>
         <div class="cell cell-size">
-          {{ if .IsDir }}<button
+          {{ if .IsDir }}{{ if .HasSize }}<span class="dir-size-info"><span class="file-count">{{ fmtInt .FileCount }} files /</span> {{ .Size }}</span>{{ else }}<button
             class="dir-size-btn"
             data-href="{{ .Href }}"
             onclick="fetchDirSize(this, '{{ .Href }}')"
             title="Show folder size"
           >
             size?</button
-          >{{ else }}{{ .Size }}{{ end }}
+          >{{ end }}{{ else }}{{ .Size }}{{ end }}
         </div>
         <div class="cell cell-date">{{ .ModTime }}</div>
       </div>

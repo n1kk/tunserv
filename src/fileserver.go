@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path"
@@ -17,6 +18,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/rjeczalik/notify"
 )
 
 //go:embed template.html
@@ -49,7 +52,11 @@ func initTemplates(listingPath, errorPath string) error {
 		errorSrc = string(data)
 	}
 
-	tmpl, err = template.New("listing").Parse(listingSrc)
+	funcMap := template.FuncMap{
+		"fmtInt": formatInt,
+	}
+
+	tmpl, err = template.New("listing").Funcs(funcMap).Parse(listingSrc)
 	if err != nil {
 		return fmt.Errorf("failed to parse listing template: %w", err)
 	}
@@ -75,12 +82,14 @@ type listingData struct {
 }
 
 type entry struct {
-	Name    string
-	Href    string
-	Size    string
-	ModTime string
-	IsDir   bool
-	Icon    string
+	Name      string
+	Href      string
+	Size      string
+	ModTime   string
+	IsDir     bool
+	Icon      string
+	FileCount int
+	HasSize   bool // cached size was available at render time
 }
 
 type dirInfoCache struct {
@@ -90,6 +99,8 @@ type dirInfoCache struct {
 	queue   chan *dirInfoJob
 	maxConc int
 	maxSize int
+	fsChan  chan notify.EventInfo
+	root    string
 }
 
 type dirInfoJob struct {
@@ -102,15 +113,26 @@ type dirInfoJob struct {
 	lastAccessed time.Time
 }
 
-func newDirInfoCache(maxConcurrency, maxSize int) *dirInfoCache {
+func newDirInfoCache(maxConcurrency, maxSize int, root string) *dirInfoCache {
+	fsChan := make(chan notify.EventInfo, 100)
+	cleanRoot := filepath.Clean(root)
+
+	// recursive watch on entire root
+	if err := notify.Watch(cleanRoot+"/...", fsChan, notify.All); err != nil {
+		log.Printf("warning: file watcher unavailable: %v", err)
+	}
+
 	cache := &dirInfoCache{
 		items:   make(map[string]*dirInfoJob),
 		sem:     make(chan struct{}, maxConcurrency),
 		queue:   make(chan *dirInfoJob, 100),
 		maxConc: maxConcurrency,
 		maxSize: maxSize,
+		fsChan:  fsChan,
+		root:    cleanRoot,
 	}
 	go cache.worker()
+	go cache.watchLoop()
 	return cache
 }
 
@@ -220,6 +242,51 @@ func (cache *dirInfoCache) unsubscribe(job *dirInfoJob) {
 	job.waiters.Add(-1)
 }
 
+// watchLoop processes filesystem events and invalidates affected cache entries
+func (cache *dirInfoCache) watchLoop() {
+	for event := range cache.fsChan {
+		cache.invalidatePath(event.Path())
+	}
+}
+
+// invalidatePath removes cache entries for the changed path and all parent
+// directories up to the serving root
+func (cache *dirInfoCache) invalidatePath(changedPath string) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+
+	dir := filepath.Dir(changedPath)
+	for {
+		cleanDir := filepath.Clean(dir)
+		delete(cache.items, cleanDir)
+		if cleanDir == cache.root || !strings.HasPrefix(cleanDir, cache.root) {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// peek returns cached stats without blocking or starting computation
+func (cache *dirInfoCache) peek(dirPath string) (dirStats, bool) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+
+	job, ok := cache.items[dirPath]
+	if !ok {
+		return dirStats{}, false
+	}
+	select {
+	case <-job.done:
+		if job.err != nil {
+			return dirStats{}, false
+		}
+		job.lastAccessed = time.Now()
+		return job.stats, true
+	default:
+		return dirStats{}, false
+	}
+}
+
 // wait blocks until the job is done or the context is cancelled.
 func (cache *dirInfoCache) wait(ctx context.Context, job *dirInfoJob) (dirStats, error) {
 	select {
@@ -231,7 +298,7 @@ func (cache *dirInfoCache) wait(ctx context.Context, job *dirInfoJob) (dirStats,
 }
 
 func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
-	cache := newDirInfoCache(10, 500)
+	cache := newDirInfoCache(10, 500, root)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		urlPath := path.Clean(r.URL.Path)
 		if urlPath == "" {
@@ -315,6 +382,13 @@ func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
 				e.Href = name + "/"
 				e.Icon = "\U0001F4C1"
 				e.Size = "-"
+				// use cached size if available
+				dirFullPath := filepath.Join(fullPath, name)
+				if stats, ok := cache.peek(dirFullPath); ok {
+					e.HasSize = true
+					e.Size = humanSize(stats.TotalSize)
+					e.FileCount = stats.FileCount
+				}
 			} else {
 				e.Icon = fileIcon(name)
 				e.Size = humanSize(fi.Size())
@@ -563,6 +637,26 @@ func renderError(w http.ResponseWriter, code int, message string) {
 		Status:  http.StatusText(code),
 		Message: message,
 	})
+}
+
+func formatInt(n int) string {
+	s := strconv.Itoa(n)
+	if len(s) <= 3 {
+		return s
+	}
+	var buf strings.Builder
+	remainder := len(s) % 3
+	if remainder > 0 {
+		buf.WriteString(s[:remainder])
+		buf.WriteByte(',')
+	}
+	for i := remainder; i < len(s); i += 3 {
+		if i > remainder {
+			buf.WriteByte(',')
+		}
+		buf.WriteString(s[i : i+3])
+	}
+	return buf.String()
 }
 
 func humanSize(b int64) string {
