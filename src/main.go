@@ -59,7 +59,7 @@ func main() {
 	app := &cli.Command{
 		Name:      "tunserv",
 		Version:   version + " (" + commit + ")",
-		Usage:     "Serve a directory over a Cloudflare quick tunnel",
+		Usage:     "Serve a directory over a Cloudflare tunnel",
 		UsageText: "tunserv [options] [directory] [-- cloudflared args...]",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
@@ -71,8 +71,9 @@ func main() {
 				Usage: "suppress server access logs",
 			},
 			&cli.BoolFlag{
-				Name:  "no-tunnel",
-				Usage: "skip tunnel and only start the local server",
+				Name:    "tunnel",
+				Aliases: []string{"t"},
+				Usage:   "start a Cloudflare tunnel (quick tunnel by default, configure with args after --)",
 			},
 			&cli.IntFlag{
 				Name:  "port",
@@ -246,15 +247,13 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		cancel()
 	}()
 
-	if !cmd.Bool("no-tunnel") {
+	if cmd.Bool("tunnel") {
 		fmt.Println("Starting tunnel...")
 		tunnelURL, err := startTunnel(ctx, cfPath, port, extraArgs)
 		if err != nil {
 			return fmt.Errorf("tunnel failed: %w", err)
 		}
 		fmt.Printf("\n  Tunnel URL: %s\n\n", tunnelURL)
-	} else {
-		fmt.Println("Tunnel skipped (--no-tunnel)")
 	}
 
 	// Wait for context cancellation
