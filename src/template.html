@@ -268,7 +268,7 @@
     <div class="header">
       <h1>Index of <span>{{ .Path }}</span></h1>
       <div class="toolbar">
-        <span class="server-stats" id="server-stats"></span>
+        <span class="server-stats">{{ .ServerStats }}</span>
         <button
           id="theme-toggle"
           onclick="toggleTheme()"
@@ -418,26 +418,6 @@
         fetchAllDirSizes();
       }
 
-      function pollStats() {
-        fetch("/~stats")
-          .then(function (res) {
-            return res.json();
-          })
-          .then(function (data) {
-            document.getElementById("server-stats").textContent =
-              "cpu " +
-              data.cpuPercent.toFixed(1) +
-              "%" +
-              " \u2502 mem " +
-              data.heapMB.toFixed(1) +
-              "MB" +
-              " \u2502 gr " +
-              data.goroutines;
-          })
-          .catch(function () {});
-      }
-      pollStats();
-      setInterval(pollStats, 3000);
     </script>
   </body>
 </html>

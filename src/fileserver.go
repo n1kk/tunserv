@@ -76,9 +76,10 @@ type errorData struct {
 }
 
 type listingData struct {
-	Path       string
-	ShowParent bool
-	Entries    []entry
+	Path        string
+	ShowParent  bool
+	Entries     []entry
+	ServerStats string
 }
 
 type entry struct {
@@ -405,9 +406,10 @@ func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
 		})
 
 		data := listingData{
-			Path:       urlPath,
-			ShowParent: urlPath != "/",
-			Entries:    entries,
+			Path:        urlPath,
+			ShowParent:  urlPath != "/",
+			Entries:     entries,
+			ServerStats: memoryStats(),
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

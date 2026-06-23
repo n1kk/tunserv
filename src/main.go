@@ -210,7 +210,6 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		handler = mux
 	}
 
-	startStatsSampler()
 	handler = withSystemRoutes(handler, dir, sizeCache)
 
 	if !cmd.Bool("quiet") {
