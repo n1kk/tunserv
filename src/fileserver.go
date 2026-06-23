@@ -647,26 +647,29 @@ func renderError(w http.ResponseWriter, code int, message string) {
 }
 
 func serveTS(w http.ResponseWriter, r *http.Request, filePath string, info os.FileInfo) {
-	src, err := os.ReadFile(filePath)
-	if err != nil {
-		http.Error(w, "failed to read file", http.StatusInternalServerError)
-		return
-	}
-
-	result := api.Transform(string(src), api.TransformOptions{
-		Loader: api.LoaderTS,
-		Target: api.ESNext,
+	result := api.Build(api.BuildOptions{
+		EntryPoints: []string{filePath},
+		Bundle:      true,
+		Write:       false,
+		Target:      api.ESNext,
+		Format:      api.FormatESModule,
+		Sourcemap:   api.SourceMapInline,
 	})
 
 	if len(result.Errors) > 0 {
 		w.Header().Set("Content-Type", "application/javascript")
 		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprintf(w, "// TypeScript compilation error:\n// %s\n", result.Errors[0].Text)
+		fmt.Fprintf(w, "// TypeScript build error:\n// %s\n", result.Errors[0].Text)
+		return
+	}
+
+	if len(result.OutputFiles) == 0 {
+		http.Error(w, "no output from build", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/javascript")
-	http.ServeContent(w, r, filePath+".js", info.ModTime(), strings.NewReader(string(result.Code)))
+	http.ServeContent(w, r, filePath+".js", info.ModTime(), strings.NewReader(string(result.OutputFiles[0].Contents)))
 }
 
 func formatInt(n int) string {
