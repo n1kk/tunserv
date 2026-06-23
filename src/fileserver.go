@@ -299,23 +299,31 @@ func (cache *dirInfoCache) wait(ctx context.Context, job *dirInfoJob) (dirStats,
 	}
 }
 
-func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
-	cache := newDirInfoCache(10, 500, root)
+// resolveFile finds the first root that contains the given URL path
+func resolveFile(roots []string, urlPath string) (fullPath string, info os.FileInfo, root string, err error) {
+	for _, root := range roots {
+		fullPath = filepath.Join(root, filepath.FromSlash(urlPath))
+		if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(root)) {
+			continue
+		}
+		info, err = os.Stat(fullPath)
+		if err == nil {
+			return fullPath, info, root, nil
+		}
+	}
+	return "", nil, "", os.ErrNotExist
+}
+
+func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
+	primaryRoot := roots[0]
+	cache := newDirInfoCache(10, 500, primaryRoot)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		urlPath := path.Clean(r.URL.Path)
 		if urlPath == "" {
 			urlPath = "/"
 		}
 
-		fullPath := filepath.Join(root, filepath.FromSlash(urlPath))
-
-		// Prevent path traversal
-		if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(root)) {
-			renderError(w, http.StatusForbidden, "You don't have permission to access this path.")
-			return
-		}
-
-		info, err := os.Stat(fullPath)
+		fullPath, info, _, err := resolveFile(roots, urlPath)
 		if err != nil {
 			renderError(w, http.StatusNotFound, "The requested path could not be found.")
 			return
@@ -346,11 +354,13 @@ func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
 			return
 		}
 
-		// Check for index.html
-		indexPath := filepath.Join(fullPath, "index.html")
-		if _, err := os.Stat(indexPath); err == nil {
-			http.ServeFile(w, r, indexPath)
-			return
+		// Check for index.html across all roots
+		for _, root := range roots {
+			indexPath := filepath.Join(root, filepath.FromSlash(urlPath), "index.html")
+			if _, err := os.Stat(indexPath); err == nil {
+				http.ServeFile(w, r, indexPath)
+				return
+			}
 		}
 
 		if !listing {
