@@ -56,23 +56,41 @@ esac
 
 # Target
 case "$TARGET_ARG" in
+  symlink)
+    read -r OS ARCH <<< "$(current_target)"
+    BIN="tunserv-${OS}-${ARCH}"
+    SRC="$(cd "$OUT" && pwd)/$BIN"
+    DEST="$HOME/.local/bin/tunserv"
+    mkdir -p "$HOME/.local/bin"
+    if [ ! -f "$SRC" ]; then
+      echo "Binary not found: $SRC"
+      echo "Run ./build.sh first"
+      exit 1
+    fi
+    echo "Linking $DEST -> $SRC"
+    ln -sf "$SRC" "$DEST"
+    echo "Done."
+    ;;
   "")
     build_target $(current_target)
+    echo "Done."
+    ls -lh "$OUT/"
     ;;
   all)
     for t in "${TARGETS[@]}"; do
       build_target $(resolve_target "$t")
     done
+    echo "Done."
+    ls -lh "$OUT/"
     ;;
   *)
     resolved=$(resolve_target "$TARGET_ARG") || {
       echo "Unknown target: $TARGET_ARG"
-      echo "Usage: ./build.sh [mac|linux|win|all] [debug|release]"
+      echo "Usage: ./build.sh [mac|linux|win|all|symlink] [debug|release]"
       exit 1
     }
     build_target $resolved
+    echo "Done."
+    ls -lh "$OUT/"
     ;;
 esac
-
-echo "Done."
-ls -lh "$OUT/"
