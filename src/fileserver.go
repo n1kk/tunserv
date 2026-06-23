@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/evanw/esbuild/pkg/api"
 	"github.com/rjeczalik/notify"
 )
 
@@ -324,6 +325,10 @@ func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
 		if !info.IsDir() {
 			if r.URL.Query().Has("dl") {
 				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", info.Name()))
+			}
+			if strings.HasSuffix(fullPath, ".ts") && !strings.HasSuffix(fullPath, ".d.ts") {
+				serveTS(w, r, fullPath, info)
+				return
 			}
 			http.ServeFile(w, r, fullPath)
 			return
@@ -639,6 +644,29 @@ func renderError(w http.ResponseWriter, code int, message string) {
 		Status:  http.StatusText(code),
 		Message: message,
 	})
+}
+
+func serveTS(w http.ResponseWriter, r *http.Request, filePath string, info os.FileInfo) {
+	src, err := os.ReadFile(filePath)
+	if err != nil {
+		http.Error(w, "failed to read file", http.StatusInternalServerError)
+		return
+	}
+
+	result := api.Transform(string(src), api.TransformOptions{
+		Loader: api.LoaderTS,
+		Target: api.ESNext,
+	})
+
+	if len(result.Errors) > 0 {
+		w.Header().Set("Content-Type", "application/javascript")
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprintf(w, "// TypeScript compilation error:\n// %s\n", result.Errors[0].Text)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/javascript")
+	http.ServeContent(w, r, filePath+".js", info.ModTime(), strings.NewReader(string(result.Code)))
 }
 
 func formatInt(n int) string {

@@ -7,4 +7,7 @@ require (
 	github.com/urfave/cli/v3 v3.8.0
 )
 
-require golang.org/x/sys v0.13.0 // indirect
+require (
+	github.com/evanw/esbuild v0.28.1 // indirect
+	golang.org/x/sys v0.13.0 // indirect
+)
