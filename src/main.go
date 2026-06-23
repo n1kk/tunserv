@@ -145,17 +145,9 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	target := cmd.Args().First()
-	if target == "" {
-		target = "."
-	}
-	dir, err := filepath.Abs(target)
-	if err != nil {
-		return fmt.Errorf("invalid path: %w", err)
-	}
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return fmt.Errorf("%s is not a valid directory", dir)
+	arg := cmd.Args().First()
+	if arg == "" {
+		arg = "."
 	}
 
 	// Extract cloudflared binary to a temp file
@@ -180,37 +172,62 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	}
 	port = listener.Addr().(*net.TCPAddr).Port
 
-	// Set up handler with optional reverse proxies
-	fsHandler, sizeCache := fileServer(dir, cmd.Bool("list"))
-	var handler http.Handler = fsHandler
+	var handler http.Handler
+	var dir string
 
-	if proxies := cmd.StringSlice("proxy"); len(proxies) > 0 {
-		mux := http.NewServeMux()
-		for _, p := range proxies {
-			prefix, target, ok := strings.Cut(p, "=")
-			if !ok {
-				return fmt.Errorf("--proxy must be in /path=http://host:port format, got: %s", p)
-			}
-			if !strings.Contains(target, "://") {
-				target = "http://" + target
-			}
-			targetURL, err := url.Parse(target)
-			if err != nil {
-				return fmt.Errorf("invalid proxy target URL %q: %w", target, err)
-			}
-			proxy := httputil.NewSingleHostReverseProxy(targetURL)
-			// Strip the prefix before forwarding
-			stripped := http.StripPrefix(prefix, proxy)
-			mux.Handle(prefix+"/", stripped)
-			mux.Handle(prefix, stripped)
-			fmt.Printf("Proxying %s -> %s\n", prefix, target)
+	if looksLikeURL(arg) {
+		// proxy mode: forward everything to the target
+		proxyTarget := arg
+		if !strings.Contains(proxyTarget, "://") {
+			proxyTarget = "http://" + proxyTarget
 		}
-		// Fallback to file server for everything else
-		mux.Handle("/", handler)
-		handler = mux
-	}
+		targetURL, err := url.Parse(proxyTarget)
+		if err != nil {
+			return fmt.Errorf("invalid proxy target URL %q: %w", proxyTarget, err)
+		}
+		handler = httputil.NewSingleHostReverseProxy(targetURL)
+		dir, _ = filepath.Abs(".")
+		fmt.Printf("Proxying / -> %s\n", proxyTarget)
+	} else {
+		// file server mode
+		dir, err = filepath.Abs(arg)
+		if err != nil {
+			return fmt.Errorf("invalid path: %w", err)
+		}
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			return fmt.Errorf("%s is not a valid directory", dir)
+		}
 
-	handler = withSystemRoutes(handler, dir, sizeCache)
+		fsHandler, sizeCache := fileServer(dir, cmd.Bool("list"))
+		handler = fsHandler
+
+		if proxies := cmd.StringSlice("proxy"); len(proxies) > 0 {
+			mux := http.NewServeMux()
+			for _, p := range proxies {
+				prefix, target, ok := strings.Cut(p, "=")
+				if !ok {
+					return fmt.Errorf("--proxy must be in /path=http://host:port format, got: %s", p)
+				}
+				if !strings.Contains(target, "://") {
+					target = "http://" + target
+				}
+				targetURL, err := url.Parse(target)
+				if err != nil {
+					return fmt.Errorf("invalid proxy target URL %q: %w", target, err)
+				}
+				proxy := httputil.NewSingleHostReverseProxy(targetURL)
+				stripped := http.StripPrefix(prefix, proxy)
+				mux.Handle(prefix+"/", stripped)
+				mux.Handle(prefix, stripped)
+				fmt.Printf("Proxying %s -> %s\n", prefix, target)
+			}
+			mux.Handle("/", handler)
+			handler = mux
+		}
+
+		handler = withSystemRoutes(handler, dir, sizeCache)
+	}
 
 	if !cmd.Bool("quiet") {
 		handler = accessLog(handler)
@@ -276,6 +293,18 @@ func accessLog(next http.Handler) http.Handler {
 		}
 		fmt.Printf("%s [%d] <%s> %s\n", r.Method, rec.status, addr, r.URL.Path)
 	})
+}
+
+// looksLikeURL checks if the argument is a URL or host:port rather than a directory path
+func looksLikeURL(arg string) bool {
+	if strings.Contains(arg, "://") {
+		return true
+	}
+	// host:port pattern — but not Windows drive letters like C:\
+	if host, port, err := net.SplitHostPort(arg); err == nil && host != "" && port != "" {
+		return true
+	}
+	return false
 }
 
 type statusRecorder struct {
