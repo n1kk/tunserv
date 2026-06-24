@@ -42,10 +42,10 @@ MODE="${2:-debug}"
 # Build mode
 case "$MODE" in
   debug)
-    BUILD_ARGS=(-gcflags "all=-N -l" -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT}")
+    BUILD_ARGS=(-gcflags "all=-N -l" -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildMode=debug")
     ;;
   release)
-    BUILD_ARGS=(-ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}")
+    BUILD_ARGS=(-ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildMode=release")
     ;;
   *)
     echo "Unknown mode: $MODE"

@@ -24,6 +24,7 @@ import (
 // set via -ldflags at build time
 var version = "dev"
 var commit = "unknown"
+var buildMode = "debug"
 
 // holds arguments after "--" to pass to cloudflared
 var extraArgs []string
