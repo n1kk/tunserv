@@ -77,10 +77,11 @@ type errorData struct {
 }
 
 type listingData struct {
-	Path        string
-	ShowParent  bool
-	Entries     []entry
-	ServerStats string
+	Path           string
+	ShowParent     bool
+	Entries        []entry
+	ServerStats    string
+	FollowSymlinks bool
 }
 
 type entry struct {
@@ -90,8 +91,11 @@ type entry struct {
 	ModTime   string
 	IsDir     bool
 	Icon      string
-	FileCount int
-	HasSize   bool // cached size was available at render time
+	FileCount     int
+	HasSize       bool // cached size was available at render time
+	IsSymlink     bool
+	SymlinkTarget string // display path of symlink target
+	HasSymlinks   bool   // folder contains symlinked directories
 }
 
 type dirInfoCache struct {
@@ -106,13 +110,14 @@ type dirInfoCache struct {
 }
 
 type dirInfoJob struct {
-	path         string
-	done         chan struct{}
-	stats        dirStats
-	err          error
-	waiters      atomic.Int32
-	started      bool
-	lastAccessed time.Time
+	path           string
+	done           chan struct{}
+	stats          dirStats
+	err            error
+	waiters        atomic.Int32
+	started        bool
+	lastAccessed   time.Time
+	followSymlinks bool
 }
 
 func newDirInfoCache(maxConcurrency, maxSize int, root string) *dirInfoCache {
@@ -143,7 +148,7 @@ func (cache *dirInfoCache) worker() {
 		cache.sem <- struct{}{} // acquire slot
 		go func(job *dirInfoJob) {
 			defer func() { <-cache.sem }() // release slot
-			results, err := dirInfoTree(job.path, cache)
+			results, err := dirInfoTree(job.path, cache, job.followSymlinks)
 			if err != nil {
 				job.err = err
 				close(job.done)
@@ -181,13 +186,24 @@ func (cache *dirInfoCache) worker() {
 
 // subscribe returns a job for the path, starting computation if needed.
 // The caller must call unsubscribe when done (e.g. client disconnected).
-func (cache *dirInfoCache) subscribe(dirPath string) *dirInfoJob {
+func (cache *dirInfoCache) subscribe(dirPath string, followSymlinks bool) *dirInfoJob {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 
 	now := time.Now()
 
 	job, ok := cache.items[dirPath]
+	if ok {
+		// evict stale entry if symlinks mode changed and it matters
+		select {
+		case <-job.done:
+			if job.stats.HasSymlinks && job.followSymlinks != followSymlinks {
+				delete(cache.items, dirPath)
+				ok = false
+			}
+		default:
+		}
+	}
 	if ok {
 		job.lastAccessed = now
 		job.waiters.Add(1)
@@ -197,9 +213,10 @@ func (cache *dirInfoCache) subscribe(dirPath string) *dirInfoJob {
 	cache.evictLocked()
 
 	job = &dirInfoJob{
-		path:         dirPath,
-		done:         make(chan struct{}),
-		lastAccessed: now,
+		path:           dirPath,
+		done:           make(chan struct{}),
+		lastAccessed:   now,
+		followSymlinks: followSymlinks,
 	}
 	job.waiters.Add(1)
 	cache.items[dirPath] = job
@@ -268,8 +285,10 @@ func (cache *dirInfoCache) invalidatePath(changedPath string) {
 	}
 }
 
-// peek returns cached stats without blocking or starting computation
-func (cache *dirInfoCache) peek(dirPath string) (dirStats, bool) {
+// peek returns cached stats without blocking or starting computation.
+// Returns miss if the cached entry was computed in a different symlinks mode
+// and the entry actually contains symlinks.
+func (cache *dirInfoCache) peek(dirPath string, followSymlinks bool) (dirStats, bool) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 
@@ -280,6 +299,9 @@ func (cache *dirInfoCache) peek(dirPath string) (dirStats, bool) {
 	select {
 	case <-job.done:
 		if job.err != nil {
+			return dirStats{}, false
+		}
+		if job.stats.HasSymlinks && job.followSymlinks != followSymlinks {
 			return dirStats{}, false
 		}
 		job.lastAccessed = time.Now()
@@ -350,7 +372,11 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 
 		// Stream directory as zip archive
 		if r.URL.Query().Has("dl") && listing {
-			streamZip(w, r, fullPath, info.Name(), true, cache)
+			zipPath := fullPath
+			if resolved, err := filepath.EvalSymlinks(fullPath); err == nil {
+				zipPath = resolved
+			}
+			streamZip(w, r, zipPath, info.Name(), true, cache)
 			return
 		}
 
@@ -369,6 +395,7 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 		}
 
 		// Render directory listing
+		followSymlinks := r.URL.Query().Has("symlinks")
 		files, err := os.ReadDir(fullPath)
 		if err != nil {
 			renderError(w, http.StatusInternalServerError, "Failed to read directory.")
@@ -387,23 +414,47 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 				continue
 			}
 
-			e := entry{
-				Name:    name,
-				Href:    name,
-				ModTime: fi.ModTime().Format(time.DateTime),
-				IsDir:   f.IsDir(),
+			isSymlink := fi.Mode()&os.ModeSymlink != 0
+			isDir := f.IsDir()
+			entryPath := filepath.Join(fullPath, name)
+
+			// always resolve symlinks to determine target type
+			if isSymlink {
+				if target, err := os.Stat(entryPath); err == nil {
+					isDir = target.IsDir()
+					fi = target
+				}
 			}
 
-			if f.IsDir() {
+			e := entry{
+				Name:      name,
+				Href:      name,
+				ModTime:   fi.ModTime().Format(time.DateTime),
+				IsDir:     isDir,
+				IsSymlink: isSymlink,
+			}
+
+			if isSymlink {
+				if linkTarget, err := os.Readlink(entryPath); err == nil {
+					e.SymlinkTarget = linkTarget
+				}
+			}
+
+			if isDir {
 				e.Href = name + "/"
 				e.Icon = "\U0001F4C1"
 				e.Size = "-"
-				// use cached size if available
-				dirFullPath := filepath.Join(fullPath, name)
-				if stats, ok := cache.peek(dirFullPath); ok {
+				dirFullPath := entryPath
+				if isSymlink {
+					if resolved, err := filepath.EvalSymlinks(dirFullPath); err == nil {
+						dirFullPath = resolved
+					}
+				}
+				if stats, ok := cache.peek(dirFullPath, followSymlinks); ok {
 					e.HasSize = true
 					e.Size = humanSize(stats.TotalSize)
 					e.FileCount = stats.FileCount
+					e.HasSymlinks = stats.HasSymlinks
 				}
 			} else {
 				e.Icon = fileIcon(name)
@@ -421,10 +472,11 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 		})
 
 		data := listingData{
-			Path:        urlPath,
-			ShowParent:  urlPath != "/",
-			Entries:     entries,
-			ServerStats: memoryStats(),
+			Path:           urlPath,
+			ShowParent:     urlPath != "/",
+			Entries:        entries,
+			ServerStats:    memoryStats(),
+			FollowSymlinks: followSymlinks,
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -438,7 +490,7 @@ func streamZip(w http.ResponseWriter, r *http.Request, dirPath string, name stri
 		// Use cache if available, otherwise compute directly
 		var stats dirStats
 		var err error
-		job := cache.subscribe(dirPath)
+		job := cache.subscribe(dirPath, false)
 		stats, err = cache.wait(r.Context(), job)
 		cache.unsubscribe(job)
 		if err != nil {
@@ -513,9 +565,10 @@ func writeZip(dest io.Writer, dirPath string, name string) {
 }
 
 type dirStats struct {
-	FileCount int
-	TotalSize int64
-	LatestMod time.Time
+	FileCount   int
+	TotalSize   int64
+	LatestMod   time.Time
+	HasSymlinks bool // tree contains symlinked directories
 }
 
 func (ds dirStats) ETag() string {
@@ -525,7 +578,7 @@ func (ds dirStats) ETag() string {
 // dirInfo walks a directory tree and collects file count, total size,
 // and the most recent modification time
 func dirInfo(dirPath string) (dirStats, error) {
-	results, err := dirInfoTree(dirPath, nil)
+	results, err := dirInfoTree(dirPath, nil, false)
 	if err != nil {
 		return dirStats{}, err
 	}
@@ -536,13 +589,27 @@ func dirInfo(dirPath string) (dirStats, error) {
 // every subdirectory encountered. One walk computes everything.
 // If a cache is provided, subdirectories with cached results are used
 // directly and their subtrees are skipped.
-func dirInfoTree(rootPath string, cache *dirInfoCache) (map[string]dirStats, error) {
+func dirInfoTree(rootPath string, cache *dirInfoCache, followSymlinks bool) (map[string]dirStats, error) {
+	return dirInfoTreeWalk(rootPath, cache, followSymlinks, make(map[string]bool))
+}
+
+func dirInfoTreeWalk(rootPath string, cache *dirInfoCache, followSymlinks bool, visited map[string]bool) (map[string]dirStats, error) {
+	// cycle detection for symlinks
+	realRoot, err := filepath.EvalSymlinks(rootPath)
+	if err != nil {
+		realRoot = rootPath
+	}
+	if visited[realRoot] {
+		return make(map[string]dirStats), nil
+	}
+	visited[realRoot] = true
+
 	results := make(map[string]dirStats)
 	dirs := []string{} // all directories found, in walk order
 
-	err := filepath.Walk(rootPath, func(filePath string, fileInfo os.FileInfo, err error) error {
-		if err != nil {
-			return err
+	err = filepath.Walk(rootPath, func(filePath string, fileInfo os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
 		if strings.HasPrefix(filepath.Base(filePath), ".") {
 			if fileInfo.IsDir() {
@@ -550,6 +617,40 @@ func dirInfoTree(rootPath string, cache *dirInfoCache) (map[string]dirStats, err
 			}
 			return nil
 		}
+
+		// detect symlinks (Walk uses Lstat, so Mode has symlink bit)
+		if fileInfo.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Stat(filePath)
+			if err != nil {
+				return nil
+			}
+			if target.IsDir() {
+				parent := filepath.Dir(filePath)
+				stats := results[parent]
+				stats.HasSymlinks = true
+				results[parent] = stats
+				// follow symlinked directories when enabled
+				if followSymlinks {
+					resolved, err := filepath.EvalSymlinks(filePath)
+					if err != nil {
+						return nil
+					}
+					if visited[resolved] {
+						return nil
+					}
+					subResults, err := dirInfoTreeWalk(resolved, cache, true, visited)
+					if err != nil {
+						return nil
+					}
+					if rs, ok := subResults[resolved]; ok {
+						dirs = append(dirs, filePath)
+						results[filePath] = rs
+					}
+				}
+			}
+			return nil
+		}
+
 		if fileInfo.IsDir() {
 			// Check cache for completed subdirectory stats
 			if filePath != rootPath && cache != nil {
@@ -604,6 +705,9 @@ func dirInfoTree(rootPath string, cache *dirInfoCache) (map[string]dirStats, err
 		p.TotalSize += child.TotalSize
 		if child.LatestMod.After(p.LatestMod) {
 			p.LatestMod = child.LatestMod
+		}
+		if child.HasSymlinks {
+			p.HasSymlinks = true
 		}
 		results[parent] = p
 	}

@@ -24,7 +24,7 @@
           --text: #e0e0e0;
           --text-secondary: #888;
           --text-muted: #666;
-          --border: #161616;
+          --border: #262525;
           --hover: #161616;
           --link: #7cacf8;
           --link-dir: #8bc6fc;
@@ -121,6 +121,15 @@
         display: inline-block;
         width: 1.2em;
         text-align: center;
+        position: relative;
+      }
+
+      .cell-name .icon.has-symlink::after {
+        content: "🔗";
+        position: absolute;
+        font-size: 0.55em;
+        bottom: -0.1em;
+        right: -0.3em;
       }
 
       .cell-name.dir a {
@@ -262,6 +271,12 @@
         border-color: var(--link);
         color: var(--link);
       }
+
+      .symlink-hint {
+        font-size: 0.8em;
+        opacity: 0.6;
+        cursor: help;
+      }
     </style>
   </head>
   <body>
@@ -269,6 +284,14 @@
       <h1>Index of <span>{{ .Path }}</span></h1>
       <div class="toolbar">
         <span class="server-stats">{{ .ServerStats }}</span>
+        <button
+          id="symlink-toggle"
+          class="{{ if .FollowSymlinks }}active{{ end }}"
+          onclick="toggleSymlinks()"
+          title="Follow symlinks"
+        >
+          🔗 symlinks
+        </button>
         <button
           id="theme-toggle"
           onclick="toggleTheme()"
@@ -302,8 +325,8 @@
       {{ end }} {{ range .Entries }}
       <div class="row">
         <div class="cell cell-name{{ if .IsDir }} dir{{ end }}">
-          <span class="icon">{{ .Icon }}</span
-          ><a href="{{ .Href }}">{{ .Name }}</a
+          <span class="icon{{ if .IsSymlink }} has-symlink{{ end }}">{{ .Icon }}</span
+          ><a href="{{ .Href }}"{{ if .IsSymlink }} title="→ {{ .SymlinkTarget }}"{{ end }}>{{ .Name }}</a
           ><a
             class="dl-link"
             href="{{ .Href }}?dl"
@@ -312,7 +335,15 @@
           >
         </div>
         <div class="cell cell-size">
-          {{ if .IsDir }}{{ if .HasSize }}<span class="dir-size-info"><span class="file-count">{{ fmtInt .FileCount }} files /</span> {{ .Size }}</span>{{ else }}<button
+          {{ if .IsDir }}{{ if .HasSize }}<span class="dir-size-info"
+            ><span class="file-count">{{ fmtInt .FileCount }} files /</span> {{
+            .Size }}{{ if .HasSymlinks }}
+            <span
+              class="symlink-hint"
+              title="Size may differ with symlinks enabled"
+              >🔗</span
+            >{{ end }}</span
+          >{{ else }}<button
             class="dir-size-btn"
             data-href="{{ .Href }}"
             onclick="fetchDirSize(this, '{{ .Href }}')"
@@ -361,7 +392,9 @@
           controller.abort();
         });
         var absPath = new URL(href, location.href).pathname;
-        fetch("/~size" + absPath, { signal: controller.signal })
+        var sizeUrl = "/~size" + absPath;
+        if (localStorage.getItem("symlinks") === "1") sizeUrl += "?symlinks";
+        fetch(sizeUrl, { signal: controller.signal })
           .then(function (res) {
             if (!res.ok) throw new Error(res.statusText);
             return res.json();
@@ -369,11 +402,15 @@
           .then(function (data) {
             var info = document.createElement("span");
             info.className = "dir-size-info";
+            var symlinkHint = data.hasSymlinks
+              ? ' <span class="symlink-hint" title="Size may differ with symlinks enabled">🔗</span>'
+              : "";
             info.innerHTML =
               '<span class="file-count">' +
               data.fileCount.toLocaleString() +
               " files /</span> " +
-              data.size;
+              data.size +
+              symlinkHint;
             btn.replaceWith(info);
           })
           .catch(function (err) {
@@ -409,6 +446,22 @@
         });
       }
 
+      function toggleSymlinks() {
+        var active = localStorage.getItem("symlinks") === "1";
+        localStorage.setItem("symlinks", active ? "0" : "1");
+        reloadWithSymlinks();
+      }
+
+      function reloadWithSymlinks() {
+        var url = new URL(location.href);
+        if (localStorage.getItem("symlinks") === "1") {
+          url.searchParams.set("symlinks", "1");
+        } else {
+          url.searchParams.delete("symlinks");
+        }
+        location.href = url.toString();
+      }
+
       // Apply saved preferences
       var saved = localStorage.getItem("theme");
       if (saved) document.documentElement.setAttribute("data-theme", saved);
@@ -417,7 +470,13 @@
         document.getElementById("size-auto-toggle").classList.add("active");
         fetchAllDirSizes();
       }
-
+      // sync symlinks toggle state with localStorage
+      if (
+        localStorage.getItem("symlinks") === "1" &&
+        !new URLSearchParams(location.search).has("symlinks")
+      ) {
+        reloadWithSymlinks();
+      }
     </script>
   </body>
 </html>

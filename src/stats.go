@@ -29,7 +29,13 @@ func sizeHandler(w http.ResponseWriter, r *http.Request, root string, cache *dir
 		return
 	}
 
-	job := cache.subscribe(fullPath)
+	// resolve symlinks so cache key matches the real path
+	if resolved, err := filepath.EvalSymlinks(fullPath); err == nil {
+		fullPath = resolved
+	}
+
+	followSymlinks := r.URL.Query().Has("symlinks")
+	job := cache.subscribe(fullPath, followSymlinks)
 	stats, err := cache.wait(r.Context(), job)
 	if err != nil {
 		cache.unsubscribe(job)
@@ -39,9 +45,10 @@ func sizeHandler(w http.ResponseWriter, r *http.Request, root string, cache *dir
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"fileCount": stats.FileCount,
-		"totalSize": stats.TotalSize,
-		"size":      humanSize(stats.TotalSize),
+		"fileCount":   stats.FileCount,
+		"totalSize":   stats.TotalSize,
+		"size":        humanSize(stats.TotalSize),
+		"hasSymlinks": stats.HasSymlinks,
 	})
 }
 
