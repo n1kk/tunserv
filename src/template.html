@@ -198,27 +198,6 @@
         }
       }
 
-      .size-header-btn {
-        background: none;
-        border: 1px solid var(--border);
-        border-radius: 3px;
-        cursor: pointer;
-        font-size: inherit;
-        color: inherit;
-        padding: 0.1rem 0.4rem;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-      }
-
-      .size-header-btn:hover {
-        border-color: var(--text-secondary);
-      }
-
-      .size-header-btn.active {
-        border-color: var(--link);
-        color: var(--link);
-      }
-
       .listing .header-row {
         display: contents;
       }
@@ -257,7 +236,7 @@
         border-radius: 6px;
         padding: 0.3rem 0.6rem;
         cursor: pointer;
-        font-size: 1.1rem;
+        font-size: 12px;
         line-height: 1;
         color: var(--text-secondary);
         transition: border-color 0.2s;
@@ -270,6 +249,44 @@
       .toolbar button.active {
         border-color: var(--link);
         color: var(--link);
+      }
+
+      .toggle-btn {
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        cursor: pointer;
+        font-size: inherit;
+        color: inherit;
+        padding: 0.1em 0.4em;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+
+      .toggle-btn:hover {
+        border-color: var(--text-secondary);
+      }
+
+      .toggle-btn.active {
+        border-color: var(--link);
+        color: var(--link);
+      }
+
+      .toggle-btn::before {
+        content: "";
+        display: inline-block;
+        width: 0.5em;
+        height: 0.5em;
+        border-radius: 3px;
+        background: var(--text-muted);
+        margin-right: 0.35em;
+        margin-top: -0.15em;
+        vertical-align: middle;
+        transition: background 0.2s;
+      }
+
+      .toggle-btn.active::before {
+        background: var(--link);
       }
 
       .symlink-hint {
@@ -286,11 +303,11 @@
         <span class="server-stats">{{ .ServerStats }}</span>
         <button
           id="symlink-toggle"
-          class="{{ if .FollowSymlinks }}active{{ end }}"
+          class="toggle-btn{{ if .FollowSymlinks }} active{{ end }}"
           onclick="toggleSymlinks()"
           title="Follow symlinks"
         >
-          🔗 symlinks
+          symlinks
         </button>
         <button
           id="theme-toggle"
@@ -304,7 +321,7 @@
         <div class="cell">Name</div>
         <div class="cell cell-size">
           <button
-            class="size-header-btn"
+            class="size-header-btn toggle-btn"
             id="size-auto-toggle"
             onclick="toggleAutoSize()"
             title="Toggle auto folder sizes"
@@ -325,8 +342,19 @@
       {{ end }} {{ range .Entries }}
       <div class="row">
         <div class="cell cell-name{{ if .IsDir }} dir{{ end }}">
-          <span class="icon{{ if .IsSymlink }} has-symlink{{ end }}">{{ .Icon }}</span
-          ><a href="{{ .Href }}"{{ if .IsSymlink }} title="→ {{ .SymlinkTarget }}"{{ end }}>{{ .Name }}</a
+          <span class="icon{{ if .IsSymlink }} has-symlink{{ end }}"
+            >{{ .Icon }}</span
+          ><a
+            href="{{ .Href }}"
+            {{
+            if
+            .IsSymlink
+            }}
+            title="→ {{ .SymlinkTarget }}"
+            {{
+            end
+            }}
+            >{{ .Name }}</a
           ><a
             class="dl-link"
             href="{{ .Href }}?dl"
