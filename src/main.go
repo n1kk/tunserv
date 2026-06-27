@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"crypto/subtle"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 
@@ -118,29 +115,6 @@ func main() {
 	}
 }
 
-func exportTemplates(ctx context.Context, cmd *cli.Command) error {
-	dir := cmd.Args().First()
-	if dir == "" {
-		dir = "."
-	}
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("failed to create directory %s: %w", dir, err)
-	}
-
-	for name, content := range map[string]string{
-		"template.html": listingTemplate,
-		"error.html":    errorTemplate,
-	} {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			return fmt.Errorf("failed to write %s: %w", path, err)
-		}
-		fmt.Printf("Exported %s\n", path)
-	}
-	return nil
-}
-
 func run(ctx context.Context, cmd *cli.Command) error {
 	if err := initTemplates(cmd.String("list-template"), cmd.String("error-template")); err != nil {
 		return err
@@ -149,18 +123,6 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	arg := cmd.Args().First()
 	if arg == "" {
 		arg = "."
-	}
-
-	// Extract cloudflared binary to a temp file
-	tmpDir, err := os.MkdirTemp("", "tunserv-*")
-	if err != nil {
-		return fmt.Errorf("failed to create temp dir: %w", err)
-	}
-	defer os.RemoveAll(tmpDir)
-
-	cfPath := filepath.Join(tmpDir, cloudflaredName)
-	if err := os.WriteFile(cfPath, cloudflaredBin, 0o755); err != nil {
-		return fmt.Errorf("failed to extract cloudflared: %w", err)
 	}
 
 	// Start listening
@@ -276,7 +238,7 @@ func run(ctx context.Context, cmd *cli.Command) error {
 
 	if cmd.Bool("tunnel") {
 		fmt.Println("Starting tunnel...")
-		tunnelURL, err := startTunnel(ctx, cfPath, port, extraArgs)
+		tunnelURL, err := startTunnel(ctx, port, extraArgs)
 		if err != nil {
 			return fmt.Errorf("tunnel failed: %w", err)
 		}
@@ -306,18 +268,6 @@ func accessLog(next http.Handler) http.Handler {
 	})
 }
 
-// looksLikeURL checks if the argument is a URL or host:port rather than a directory path
-func looksLikeURL(arg string) bool {
-	if strings.Contains(arg, "://") {
-		return true
-	}
-	// host:port pattern — but not Windows drive letters like C:\
-	if host, port, err := net.SplitHostPort(arg); err == nil && host != "" && port != "" {
-		return true
-	}
-	return false
-}
-
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -338,55 +288,4 @@ func basicAuth(user, pass string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-func startTunnel(ctx context.Context, cfPath string, port int, cfArgs []string) (string, error) {
-	args := []string{
-		"tunnel", "--url", fmt.Sprintf("http://127.0.0.1:%d", port),
-	}
-	args = append(args, cfArgs...)
-
-	cmd := commandContext(ctx, cfPath, args...)
-	// cloudflared logs to stderr
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return "", fmt.Errorf("stderr pipe: %w", err)
-	}
-	cmd.Stdout = io.Discard
-
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("start cloudflared: %w", err)
-	}
-
-	// Parse tunnel URL from cloudflared output
-	urlCh := make(chan string, 1)
-	re := regexp.MustCompile(`https://[a-zA-Z0-9-]+\.trycloudflare\.com`)
-
-	go func() {
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
-			line := scanner.Text()
-			if match := re.FindString(line); match != "" {
-				select {
-				case urlCh <- match:
-				default:
-				}
-			}
-			// Print cloudflared log lines that contain useful info
-			if strings.Contains(line, "ERR") || strings.Contains(line, "error") {
-				fmt.Fprintf(os.Stderr, "[cloudflared] %s\n", line)
-			}
-		}
-	}()
-
-	go func() {
-		cmd.Wait()
-	}()
-
-	select {
-	case url := <-urlCh:
-		return url, nil
-	case <-ctx.Done():
-		return "", ctx.Err()
-	}
 }

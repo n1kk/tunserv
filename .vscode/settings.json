@@ -3,5 +3,6 @@
   "[go]": {
     "editor.defaultFormatter": "golang.go",
     "editor.formatOnSave": true
-  }
+  },
+  "cSpell.words": ["Cloudflared"]
 }
