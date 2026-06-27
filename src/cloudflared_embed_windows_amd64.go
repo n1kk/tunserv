@@ -4,7 +4,7 @@ package main
 
 import _ "embed"
 
-//go:embed bin-cloudflared/cloudflared-windows-amd64.exe
+//go:embed cloudflared-bin/cloudflared-windows-amd64.exe
 var cloudflaredBin []byte
 
 const cloudflaredName = "cloudflared.exe"

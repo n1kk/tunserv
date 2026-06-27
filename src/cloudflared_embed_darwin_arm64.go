@@ -4,7 +4,7 @@ package main
 
 import _ "embed"
 
-//go:embed bin-cloudflared/cloudflared-darwin-arm64
+//go:embed cloudflared-bin/cloudflared-darwin-arm64
 var cloudflaredBin []byte
 
 const cloudflaredName = "cloudflared"

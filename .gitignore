@@ -1,2 +1,2 @@
 build/
-src/bin-cloudflared/
+src/cloudflared-bin/

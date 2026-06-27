@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DEST="src/bin-cloudflared"
+DEST="src/cloudflared-bin"
 REPO="https://github.com/cloudflare/cloudflared"
 
 # Resolve latest release URL from redirect
