@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -14,11 +14,73 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-//go:embed template.html
-var listingTemplate string
+var templateFuncs = template.FuncMap{
+	"fmtInt": formatInt,
+}
 
-//go:embed error.html
-var errorTemplate string
+// cached compiled templates, only used in release mode
+var templateCache = map[string]*template.Template{}
+
+// user overrides set via CLI flags, keyed by template name
+var templateOverrides = map[string]string{}
+
+// getTemplate returns a compiled template by name.
+// Name corresponds to a file in static/ without the .tpl.html suffix.
+// Priority: user override file > static FS (dev: disk, release: embedded).
+// In release mode, compiled templates are cached.
+func getTemplate(name string) *template.Template {
+	if buildMode == "release" {
+		if cached, ok := templateCache[name]; ok {
+			return cached
+		}
+	}
+
+	src, err := resolveTemplateSource(name)
+	if err != nil {
+		log.Printf("template %q: %v", name, err)
+		return template.Must(template.New(name).Parse("template error"))
+	}
+
+	compiled, err := template.New(name).Funcs(templateFuncs).Parse(src)
+	if err != nil {
+		log.Printf("template %q parse error: %v", name, err)
+		return template.Must(template.New(name).Parse("template parse error"))
+	}
+
+	if buildMode == "release" {
+		templateCache[name] = compiled
+	}
+
+	return compiled
+}
+
+func resolveTemplateSource(name string) (string, error) {
+	// user override takes priority
+	if overridePath, ok := templateOverrides[name]; ok {
+		data, err := os.ReadFile(overridePath)
+		if err == nil {
+			return string(data), nil
+		}
+	}
+
+	// read from static FS (dev: disk, release: embedded)
+	filename := name + ".tpl.html"
+	data, err := fs.ReadFile(staticFs(), filename)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", filename, err)
+	}
+	return string(data), nil
+}
+
+func renderError(writer http.ResponseWriter, code int, message string) {
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	writer.WriteHeader(code)
+	getTemplate("error-page").Execute(writer, errorData{
+		Code:    code,
+		Status:  http.StatusText(code),
+		Message: message,
+	})
+}
 
 func exportTemplates(ctx context.Context, cmd *cli.Command) error {
 	dir := cmd.Args().First()
@@ -30,105 +92,27 @@ func exportTemplates(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("failed to create directory %s: %w", dir, err)
 	}
 
-	for name, content := range map[string]string{
-		"template.html": listingTemplate,
-		"error.html":    errorTemplate,
-	} {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			return fmt.Errorf("failed to write %s: %w", path, err)
+	sfs := staticFs()
+	entries, err := fs.ReadDir(sfs, ".")
+	if err != nil {
+		return fmt.Errorf("failed to read static files: %w", err)
+	}
+
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".tpl.html") {
+			continue
 		}
-		fmt.Printf("Exported %s\n", path)
+		data, err := fs.ReadFile(sfs, entry.Name())
+		if err != nil {
+			return fmt.Errorf("failed to read %s: %w", entry.Name(), err)
+		}
+		outPath := filepath.Join(dir, entry.Name())
+		if err := os.WriteFile(outPath, data, 0o644); err != nil {
+			return fmt.Errorf("failed to write %s: %w", outPath, err)
+		}
+		fmt.Printf("Exported %s\n", outPath)
 	}
 	return nil
-}
-
-var tpl *template.Template
-var errTpl *template.Template
-
-var templateFuncs = template.FuncMap{
-	"fmtInt": formatInt,
-}
-
-// dev mode template paths relative to the executable
-var devTemplatePaths = map[string]string{
-	"listing": "../src/template.html",
-	"error":   "../src/error.html",
-}
-
-// user overrides set via CLI flags
-var templateOverrides = map[string]string{}
-
-func initTemplates(listingPath, errorPath string) error {
-	if listingPath != "" {
-		templateOverrides["listing"] = listingPath
-	}
-	if errorPath != "" {
-		templateOverrides["error"] = errorPath
-	}
-	return parseTemplates()
-}
-
-// resolveTemplate returns the template source for a given key.
-// Priority: user override > dev mode file > embedded.
-func resolveTemplate(key, embedded string) string {
-	if overridePath, ok := templateOverrides[key]; ok {
-		if data, err := os.ReadFile(overridePath); err == nil {
-			return string(data)
-		}
-	}
-	if buildMode != "release" {
-		if relPath, ok := devTemplatePaths[key]; ok {
-			if exe, err := os.Executable(); err == nil {
-				if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-					absPath := filepath.Join(filepath.Dir(resolved), relPath)
-					if data, err := os.ReadFile(absPath); err == nil {
-						return string(data)
-					}
-				}
-			}
-		}
-	}
-	return embedded
-}
-
-func parseTemplates() error {
-	listingSrc := resolveTemplate("listing", listingTemplate)
-	errorSrc := resolveTemplate("error", errorTemplate)
-
-	var err error
-	tpl, err = template.New("listing").Funcs(templateFuncs).Parse(listingSrc)
-	if err != nil {
-		return fmt.Errorf("failed to parse listing template: %w", err)
-	}
-
-	errTpl, err = template.New("error").Parse(errorSrc)
-	if err != nil {
-		return fmt.Errorf("failed to parse error template: %w", err)
-	}
-
-	return nil
-}
-
-// reloadTemplates re-parses templates from disk in dev mode
-func reloadTemplates() {
-	if buildMode == "release" {
-		return
-	}
-	if err := parseTemplates(); err != nil {
-		log.Printf("template reload failed: %v", err)
-	}
-}
-
-func renderError(writer http.ResponseWriter, code int, message string) {
-	reloadTemplates()
-	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	writer.WriteHeader(code)
-	errTpl.Execute(writer, errorData{
-		Code:    code,
-		Status:  http.StatusText(code),
-		Message: message,
-	})
 }
 
 func fileIcon(name string) string {

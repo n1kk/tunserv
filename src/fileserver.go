@@ -430,9 +430,8 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 			FollowSymlinks: followSymlinks,
 		}
 
-		reloadTemplates()
 		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-		tpl.Execute(writer, data)
+		getTemplate("listing-page").Execute(writer, data)
 	})
 	return handler, cache
 }
