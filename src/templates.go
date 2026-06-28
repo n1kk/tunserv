@@ -3,11 +3,20 @@ package main
 import (
 	"context"
 	"fmt"
+	"html/template"
+	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 
 	"github.com/urfave/cli/v3"
 )
+
+//go:embed template.html
+var listingTemplate string
+
+//go:embed error.html
+var errorTemplate string
 
 func exportTemplates(ctx context.Context, cmd *cli.Command) error {
 	dir := cmd.Args().First()
@@ -30,4 +39,92 @@ func exportTemplates(ctx context.Context, cmd *cli.Command) error {
 		fmt.Printf("Exported %s\n", path)
 	}
 	return nil
+}
+
+var tmpl *template.Template
+var errTmpl *template.Template
+
+var templateFuncs = template.FuncMap{
+	"fmtInt": formatInt,
+}
+
+// dev mode template paths relative to the executable
+var devTemplatePaths = map[string]string{
+	"listing": "../src/template.html",
+	"error":   "../src/error.html",
+}
+
+// user overrides set via CLI flags
+var templateOverrides = map[string]string{}
+
+func initTemplates(listingPath, errorPath string) error {
+	if listingPath != "" {
+		templateOverrides["listing"] = listingPath
+	}
+	if errorPath != "" {
+		templateOverrides["error"] = errorPath
+	}
+	return parseTemplates()
+}
+
+// resolveTemplate returns the template source for a given key.
+// Priority: user override > dev mode file > embedded.
+func resolveTemplate(key, embedded string) string {
+	if p, ok := templateOverrides[key]; ok {
+		if data, err := os.ReadFile(p); err == nil {
+			return string(data)
+		}
+	}
+	if buildMode != "release" {
+		if relPath, ok := devTemplatePaths[key]; ok {
+			if exe, err := os.Executable(); err == nil {
+				if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+					absPath := filepath.Join(filepath.Dir(resolved), relPath)
+					if data, err := os.ReadFile(absPath); err == nil {
+						return string(data)
+					}
+				}
+			}
+		}
+	}
+	return embedded
+}
+
+func parseTemplates() error {
+	listingSrc := resolveTemplate("listing", listingTemplate)
+	errorSrc := resolveTemplate("error", errorTemplate)
+
+	var err error
+	tmpl, err = template.New("listing").Funcs(templateFuncs).Parse(listingSrc)
+	if err != nil {
+		return fmt.Errorf("failed to parse listing template: %w", err)
+	}
+
+	errTmpl, err = template.New("error").Parse(errorSrc)
+	if err != nil {
+		return fmt.Errorf("failed to parse error template: %w", err)
+	}
+
+	return nil
+}
+
+// reloadTemplates re-parses templates from disk in dev mode
+func reloadTemplates() {
+	if buildMode == "release" {
+		return
+	}
+	if err := parseTemplates(); err != nil {
+		log.Printf("template reload failed: %v", err)
+	}
+}
+
+func renderError(w http.ResponseWriter, code int, message string) {
+	reloadTemplates()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	errTmpl.Execute(w, errorData{
+		Code:    code,
+		Status:  http.StatusText(code),
+		Message: message,
+	})
 }
