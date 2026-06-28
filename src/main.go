@@ -235,15 +235,15 @@ func run(ctx context.Context, cmd *cli.Command) error {
 func accessLog(writer http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 	rec := &statusRecorder{ResponseWriter: writer, status: 200}
 	next(rec, req)
-	// Skip internal system routes from logs
-	if strings.HasPrefix(req.URL.Path, "/~") {
+	// Skip internal/noise routes from logs
+	if strings.HasPrefix(req.URL.Path, "/~") || strings.HasPrefix(req.URL.Path, "/.well-known/") {
 		return
 	}
 	addr := req.Header.Get("Cf-Connecting-Ip")
 	if addr == "" {
 		addr = req.RemoteAddr
 	}
-	fmt.Printf("%s [%d] <%s> %s\n", req.Method, rec.status, addr, req.URL.Path)
+	fmt.Printf("%s [%d] <%s> %s\n", req.Method, rec.status, addr, req.URL.RequestURI())
 }
 
 type statusRecorder struct {
