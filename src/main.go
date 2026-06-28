@@ -134,14 +134,9 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	var handler http.Handler
 	var primaryDir string
 
-	args := cmd.Args().Slice()
-	if len(args) == 0 {
-		args = []string{"."}
-	}
-
-	if looksLikeURL(args[0]) {
+	if looksLikeURL(arg) {
 		// proxy mode: forward everything to the target
-		proxyTarget := args[0]
+		proxyTarget := arg
 		if !strings.Contains(proxyTarget, "://") {
 			proxyTarget = "http://" + proxyTarget
 		}
@@ -153,22 +148,17 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		primaryDir, _ = filepath.Abs(".")
 		fmt.Printf("Proxying / -> %s\n", proxyTarget)
 	} else {
-		// file server mode with multiple roots
-		var roots []string
-		for _, arg := range args {
-			dir, err := filepath.Abs(arg)
-			if err != nil {
-				return fmt.Errorf("invalid path: %w", err)
-			}
-			info, err := os.Stat(dir)
-			if err != nil || !info.IsDir() {
-				return fmt.Errorf("%s is not a valid directory", dir)
-			}
-			roots = append(roots, dir)
+		dir, err := filepath.Abs(arg)
+		if err != nil {
+			return fmt.Errorf("invalid path: %w", err)
 		}
-		primaryDir = roots[0]
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			return fmt.Errorf("%s is not a valid directory", dir)
+		}
+		primaryDir = dir
 
-		fsHandler, sizeCache := fileServer(roots, cmd.Bool("list"))
+		fsHandler, sizeCache := fileServer(dir, cmd.Bool("list"))
 		handler = fsHandler
 
 		if proxies := cmd.StringSlice("proxy"); len(proxies) > 0 {

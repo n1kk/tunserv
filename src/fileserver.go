@@ -272,30 +272,27 @@ func (cache *dirInfoCache) wait(ctx context.Context, job *dirInfoJob) (dirStats,
 }
 
 // resolveFile finds the first root that contains the given URL path
-func resolveFile(roots []string, urlPath string) (fullPath string, info os.FileInfo, root string, err error) {
-	for _, root := range roots {
-		fullPath = filepath.Join(root, filepath.FromSlash(urlPath))
-		if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(root)) {
-			continue
-		}
-		info, err = os.Stat(fullPath)
-		if err == nil {
-			return fullPath, info, root, nil
-		}
+func resolveFile(root string, urlPath string) (string, os.FileInfo, error) {
+	fullPath := filepath.Join(root, filepath.FromSlash(urlPath))
+	if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(root)) {
+		return "", nil, os.ErrNotExist
 	}
-	return "", nil, "", os.ErrNotExist
+	info, err := os.Stat(fullPath)
+	if err != nil {
+		return "", nil, os.ErrNotExist
+	}
+	return fullPath, info, nil
 }
 
-func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
-	primaryRoot := roots[0]
-	cache := newDirInfoCache(10, 500, primaryRoot)
+func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
+	cache := newDirInfoCache(10, 500, root)
 	handler := http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
 		urlPath := path.Clean(req.URL.Path)
 		if urlPath == "" {
 			urlPath = "/"
 		}
 
-		fullPath, info, _, err := resolveFile(roots, urlPath)
+		fullPath, info, err := resolveFile(root, urlPath)
 		if err != nil {
 			renderError(writer, http.StatusNotFound, "The requested path could not be found.")
 			return
@@ -330,13 +327,11 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 			return
 		}
 
-		// Check for index.html across all roots
-		for _, root := range roots {
-			indexPath := filepath.Join(root, filepath.FromSlash(urlPath), "index.html")
-			if _, err := os.Stat(indexPath); err == nil {
-				http.ServeFile(writer, req, indexPath)
-				return
-			}
+		// Check for index.html
+		indexPath := filepath.Join(root, filepath.FromSlash(urlPath), "index.html")
+		if _, err := os.Stat(indexPath); err == nil {
+			http.ServeFile(writer, req, indexPath)
+			return
 		}
 
 		if !listing {
