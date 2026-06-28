@@ -177,10 +177,10 @@ func run(ctx context.Context, cmd *cli.Command) error {
 
 		if proxies := cmd.StringSlice("proxy"); len(proxies) > 0 {
 			mux := http.NewServeMux()
-			for _, p := range proxies {
-				prefix, target, ok := strings.Cut(p, "=")
+			for _, proxyArg := range proxies {
+				prefix, target, ok := strings.Cut(proxyArg, "=")
 				if !ok {
-					return fmt.Errorf("--proxy must be in /path=http://host:port format, got: %s", p)
+					return fmt.Errorf("--proxy must be in /path=http://host:port format, got: %s", proxyArg)
 				}
 				if !strings.Contains(target, "://") {
 					target = "http://" + target
@@ -207,11 +207,11 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	if auth := cmd.String("auth"); auth != "" {
-		idx := strings.Index(auth, ":")
-		if idx < 0 {
+		colonPos := strings.Index(auth, ":")
+		if colonPos < 0 {
 			return fmt.Errorf("--auth must be in user:password format")
 		}
-		handler = basicAuth(auth[:idx], auth[idx+1:], handler)
+		handler = basicAuth(auth[:colonPos], auth[colonPos+1:], handler)
 	}
 
 	server := &http.Server{
@@ -273,15 +273,15 @@ type statusRecorder struct {
 	status int
 }
 
-func (r *statusRecorder) WriteHeader(code int) {
-	r.status = code
-	r.ResponseWriter.WriteHeader(code)
+func (rec *statusRecorder) WriteHeader(code int) {
+	rec.status = code
+	rec.ResponseWriter.WriteHeader(code)
 }
 
 func basicAuth(user, pass string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, p, ok := r.BasicAuth()
-		if !ok || subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 || subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
+		reqUser, reqPass, ok := r.BasicAuth()
+		if !ok || subtle.ConstantTimeCompare([]byte(reqUser), []byte(user)) != 1 || subtle.ConstantTimeCompare([]byte(reqPass), []byte(pass)) != 1 {
 			w.Header().Set("WWW-Authenticate", `Basic realm="tunserv"`)
 			renderError(w, http.StatusUnauthorized, "Valid credentials are required to access this server.")
 			return

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"html/template"
 	"log"
@@ -70,8 +71,8 @@ func initTemplates(listingPath, errorPath string) error {
 // resolveTemplate returns the template source for a given key.
 // Priority: user override > dev mode file > embedded.
 func resolveTemplate(key, embedded string) string {
-	if p, ok := templateOverrides[key]; ok {
-		if data, err := os.ReadFile(p); err == nil {
+	if overridePath, ok := templateOverrides[key]; ok {
+		if data, err := os.ReadFile(overridePath); err == nil {
 			return string(data)
 		}
 	}

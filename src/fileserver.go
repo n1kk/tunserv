@@ -3,7 +3,6 @@ package main
 import (
 	"archive/zip"
 	"context"
-	_ "embed"
 	"fmt"
 	"io"
 	"log"
@@ -355,47 +354,47 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 		}
 
 		var entries []entry
-		for _, f := range files {
-			name := f.Name()
+		for _, dirEntry := range files {
+			name := dirEntry.Name()
 			if strings.HasPrefix(name, ".") {
 				continue
 			}
 
-			fi, err := f.Info()
+			fileInfo, err := dirEntry.Info()
 			if err != nil {
 				continue
 			}
 
-			isSymlink := fi.Mode()&os.ModeSymlink != 0
-			isDir := f.IsDir()
+			isSymlink := fileInfo.Mode()&os.ModeSymlink != 0
+			isDir := dirEntry.IsDir()
 			entryPath := filepath.Join(fullPath, name)
 
 			// always resolve symlinks to determine target type
 			if isSymlink {
 				if target, err := os.Stat(entryPath); err == nil {
 					isDir = target.IsDir()
-					fi = target
+					fileInfo = target
 				}
 			}
 
-			e := entry{
+			ent := entry{
 				Name:      name,
 				Href:      name,
-				ModTime:   fi.ModTime().Format(time.DateTime),
+				ModTime:   fileInfo.ModTime().Format(time.DateTime),
 				IsDir:     isDir,
 				IsSymlink: isSymlink,
 			}
 
 			if isSymlink {
 				if linkTarget, err := os.Readlink(entryPath); err == nil {
-					e.SymlinkTarget = linkTarget
+					ent.SymlinkTarget = linkTarget
 				}
 			}
 
 			if isDir {
-				e.Href = name + "/"
-				e.Icon = "\U0001F4C1"
-				e.Size = "-"
+				ent.Href = name + "/"
+				ent.Icon = "\U0001F4C1"
+				ent.Size = "-"
 				dirFullPath := entryPath
 				if isSymlink {
 					if resolved, err := filepath.EvalSymlinks(dirFullPath); err == nil {
@@ -403,17 +402,17 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 					}
 				}
 				if stats, ok := cache.peek(dirFullPath, followSymlinks); ok {
-					e.HasSize = true
-					e.Size = humanSize(stats.TotalSize)
-					e.FileCount = stats.FileCount
-					e.HasSymlinks = stats.HasSymlinks
+					ent.HasSize = true
+					ent.Size = humanSize(stats.TotalSize)
+					ent.FileCount = stats.FileCount
+					ent.HasSymlinks = stats.HasSymlinks
 				}
 			} else {
-				e.Icon = fileIcon(name)
-				e.Size = humanSize(fi.Size())
+				ent.Icon = fileIcon(name)
+				ent.Size = humanSize(fileInfo.Size())
 			}
 
-			entries = append(entries, e)
+			entries = append(entries, ent)
 		}
 
 		sort.Slice(entries, func(i, j int) bool {
@@ -479,9 +478,9 @@ func writeZip(dest io.Writer, dirPath string, name string) {
 	zipWriter := zip.NewWriter(dest)
 	defer zipWriter.Close()
 
-	filepath.Walk(dirPath, func(filePath string, fileInfo os.FileInfo, err error) error {
-		if err != nil || fileInfo.IsDir() {
-			return err
+	filepath.Walk(dirPath, func(filePath string, fileInfo os.FileInfo, walkErr error) error {
+		if walkErr != nil || fileInfo.IsDir() {
+			return walkErr
 		}
 
 		relPath, err := filepath.Rel(dirPath, filePath)
@@ -501,7 +500,7 @@ func writeZip(dest io.Writer, dirPath string, name string) {
 		header.Name = filepath.Join(name, relPath)
 		header.Method = zip.Store // no compression
 
-		entry, err := zipWriter.CreateHeader(header)
+		zipEntry, err := zipWriter.CreateHeader(header)
 		if err != nil {
 			return err
 		}
@@ -512,7 +511,7 @@ func writeZip(dest io.Writer, dirPath string, name string) {
 		}
 		defer file.Close()
 
-		io.Copy(entry, file)
+		io.Copy(zipEntry, file)
 		return nil
 	})
 }
@@ -524,8 +523,8 @@ type dirStats struct {
 	HasSymlinks bool // tree contains symlinked directories
 }
 
-func (ds dirStats) ETag() string {
-	return fmt.Sprintf(`"%d-%x"`, ds.TotalSize, ds.LatestMod.UnixNano())
+func (stats dirStats) ETag() string {
+	return fmt.Sprintf(`"%d-%x"`, stats.TotalSize, stats.LatestMod.UnixNano())
 }
 
 // dirInfo walks a directory tree and collects file count, total size,
@@ -578,10 +577,10 @@ func dirInfoTreeWalk(rootPath string, cache *dirInfoCache, followSymlinks bool, 
 				return nil
 			}
 			if target.IsDir() {
-				parent := filepath.Dir(filePath)
-				stats := results[parent]
-				stats.HasSymlinks = true
-				results[parent] = stats
+				parentDir := filepath.Dir(filePath)
+				parentDirStats := results[parentDir]
+				parentDirStats.HasSymlinks = true
+				results[parentDir] = parentDirStats
 				// follow symlinked directories when enabled
 				if followSymlinks {
 					resolved, err := filepath.EvalSymlinks(filePath)
@@ -595,9 +594,9 @@ func dirInfoTreeWalk(rootPath string, cache *dirInfoCache, followSymlinks bool, 
 					if err != nil {
 						return nil
 					}
-					if rs, ok := subResults[resolved]; ok {
+					if resolvedStats, ok := subResults[resolved]; ok {
 						dirs = append(dirs, filePath)
-						results[filePath] = rs
+						results[filePath] = resolvedStats
 					}
 				}
 			}
@@ -608,14 +607,14 @@ func dirInfoTreeWalk(rootPath string, cache *dirInfoCache, followSymlinks bool, 
 			// Check cache for completed subdirectory stats
 			if filePath != rootPath && cache != nil {
 				cache.mu.Lock()
-				job, ok := cache.items[filePath]
+				cachedJob, ok := cache.items[filePath]
 				cache.mu.Unlock()
 				if ok {
 					select {
-					case <-job.done:
-						if job.err == nil {
+					case <-cachedJob.done:
+						if cachedJob.err == nil {
 							dirs = append(dirs, filePath)
-							results[filePath] = job.stats
+							results[filePath] = cachedJob.stats
 							return filepath.SkipDir
 						}
 					default:
@@ -623,22 +622,22 @@ func dirInfoTreeWalk(rootPath string, cache *dirInfoCache, followSymlinks bool, 
 				}
 			}
 			dirs = append(dirs, filePath)
-			stats := results[filePath]
-			if fileInfo.ModTime().After(stats.LatestMod) {
-				stats.LatestMod = fileInfo.ModTime()
+			currentStats := results[filePath]
+			if fileInfo.ModTime().After(currentStats.LatestMod) {
+				currentStats.LatestMod = fileInfo.ModTime()
 			}
-			results[filePath] = stats
+			results[filePath] = currentStats
 			return nil
 		}
 		// Attribute file to its direct parent
-		parent := filepath.Dir(filePath)
-		stats := results[parent]
-		stats.FileCount++
-		stats.TotalSize += fileInfo.Size()
-		if fileInfo.ModTime().After(stats.LatestMod) {
-			stats.LatestMod = fileInfo.ModTime()
+		parentDir := filepath.Dir(filePath)
+		parentDirStats := results[parentDir]
+		parentDirStats.FileCount++
+		parentDirStats.TotalSize += fileInfo.Size()
+		if fileInfo.ModTime().After(parentDirStats.LatestMod) {
+			parentDirStats.LatestMod = fileInfo.ModTime()
 		}
-		results[parent] = stats
+		results[parentDir] = parentDirStats
 		return nil
 	})
 	if err != nil {
@@ -653,16 +652,16 @@ func dirInfoTreeWalk(rootPath string, cache *dirInfoCache, followSymlinks bool, 
 		}
 		parent := filepath.Dir(dir)
 		child := results[dir]
-		p := results[parent]
-		p.FileCount += child.FileCount
-		p.TotalSize += child.TotalSize
-		if child.LatestMod.After(p.LatestMod) {
-			p.LatestMod = child.LatestMod
+		parentStats := results[parent]
+		parentStats.FileCount += child.FileCount
+		parentStats.TotalSize += child.TotalSize
+		if child.LatestMod.After(parentStats.LatestMod) {
+			parentStats.LatestMod = child.LatestMod
 		}
 		if child.HasSymlinks {
-			p.HasSymlinks = true
+			parentStats.HasSymlinks = true
 		}
-		results[parent] = p
+		results[parent] = parentStats
 	}
 
 	return results, nil
@@ -675,18 +674,18 @@ type skipWriter struct {
 	remaining int64
 }
 
-func (sw *skipWriter) Write(data []byte) (int, error) {
+func (sw *skipWriter) Write(buf []byte) (int, error) {
 	if sw.remaining <= 0 {
-		return sw.dest.Write(data)
+		return sw.dest.Write(buf)
 	}
-	total := len(data)
+	total := len(buf)
 	if int64(total) <= sw.remaining {
 		sw.remaining -= int64(total)
 		return total, nil
 	}
 	skipped := sw.remaining
 	sw.remaining = 0
-	written, err := sw.dest.Write(data[skipped:])
+	written, err := sw.dest.Write(buf[skipped:])
 	return int(skipped) + written, err
 }
 
@@ -729,37 +728,37 @@ func serveTS(w http.ResponseWriter, r *http.Request, filePath string, info os.Fi
 	http.ServeContent(w, r, filePath+".js", info.ModTime(), strings.NewReader(string(result.OutputFiles[0].Contents)))
 }
 
-func formatInt(n int) string {
-	s := strconv.Itoa(n)
-	if len(s) <= 3 {
-		return s
+func formatInt(num int) string {
+	str := strconv.Itoa(num)
+	if len(str) <= 3 {
+		return str
 	}
 	var buf strings.Builder
-	remainder := len(s) % 3
+	remainder := len(str) % 3
 	if remainder > 0 {
-		buf.WriteString(s[:remainder])
+		buf.WriteString(str[:remainder])
 		buf.WriteByte(',')
 	}
-	for i := remainder; i < len(s); i += 3 {
+	for i := remainder; i < len(str); i += 3 {
 		if i > remainder {
 			buf.WriteByte(',')
 		}
-		buf.WriteString(s[i : i+3])
+		buf.WriteString(str[i : i+3])
 	}
 	return buf.String()
 }
 
-func humanSize(b int64) string {
+func humanSize(sizeBytes int64) string {
 	const unit = 1024
-	if b < unit {
-		return fmt.Sprintf("%d B", b)
+	if sizeBytes < unit {
+		return fmt.Sprintf("%d B", sizeBytes)
 	}
 	div, exp := int64(unit), 0
-	for n := b / unit; n >= unit; n /= unit {
+	for val := sizeBytes / unit; val >= unit; val /= unit {
 		div *= unit
 		exp++
 	}
-	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
+	return fmt.Sprintf("%.1f %cB", float64(sizeBytes)/float64(div), "KMGTPE"[exp])
 }
 
 func fileIcon(name string) string {
