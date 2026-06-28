@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 )
@@ -128,4 +129,34 @@ func renderError(writer http.ResponseWriter, code int, message string) {
 		Status:  http.StatusText(code),
 		Message: message,
 	})
+}
+
+func fileIcon(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".ico", ".bmp":
+		return "\U0001F5BC"
+	case ".mp4", ".webm", ".avi", ".mov", ".mkv":
+		return "\U0001F3AC"
+	case ".mp3", ".wav", ".ogg", ".flac", ".aac":
+		return "\U0001F3B5"
+	case ".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar":
+		return "\U0001F4E6"
+	case ".pdf":
+		return "\U0001F4D5"
+	case ".doc", ".docx", ".odt", ".rtf":
+		return "\U0001F4DD"
+	case ".xls", ".xlsx", ".csv":
+		return "\U0001F4CA"
+	case ".go", ".js", ".ts", ".py", ".rs", ".c", ".h", ".cpp", ".java", ".rb", ".sh", ".bash":
+		return "\U0001F4DC"
+	case ".html", ".css", ".json", ".xml", ".yaml", ".yml", ".toml":
+		return "\U0001F4C4"
+	case ".md", ".txt", ".log":
+		return "\U0001F4C3"
+	case ".exe", ".bin", ".app":
+		return "\u2699"
+	default:
+		return "\U0001F4C4"
+	}
 }

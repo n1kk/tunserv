@@ -47,7 +47,7 @@ func sizeHandler(writer http.ResponseWriter, req *http.Request, root string, cac
 	json.NewEncoder(writer).Encode(map[string]interface{}{
 		"fileCount":   stats.FileCount,
 		"totalSize":   stats.TotalSize,
-		"size":        humanSize(stats.TotalSize),
+		"size":        humanFileSize(stats.TotalSize),
 		"hasSymlinks": stats.HasSymlinks,
 	})
 }

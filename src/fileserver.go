@@ -403,13 +403,13 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 				}
 				if stats, ok := cache.peek(dirFullPath, followSymlinks); ok {
 					ent.HasSize = true
-					ent.Size = humanSize(stats.TotalSize)
+					ent.Size = humanFileSize(stats.TotalSize)
 					ent.FileCount = stats.FileCount
 					ent.HasSymlinks = stats.HasSymlinks
 				}
 			} else {
 				ent.Icon = fileIcon(name)
-				ent.Size = humanSize(fileInfo.Size())
+				ent.Size = humanFileSize(fileInfo.Size())
 			}
 
 			entries = append(entries, ent)
@@ -726,67 +726,4 @@ func serveTS(writer http.ResponseWriter, req *http.Request, filePath string, inf
 
 	writer.Header().Set("Content-Type", "application/javascript")
 	http.ServeContent(writer, req, filePath+".js", info.ModTime(), strings.NewReader(string(result.OutputFiles[0].Contents)))
-}
-
-func formatInt(num int) string {
-	str := strconv.Itoa(num)
-	if len(str) <= 3 {
-		return str
-	}
-	var buf strings.Builder
-	remainder := len(str) % 3
-	if remainder > 0 {
-		buf.WriteString(str[:remainder])
-		buf.WriteByte(',')
-	}
-	for i := remainder; i < len(str); i += 3 {
-		if i > remainder {
-			buf.WriteByte(',')
-		}
-		buf.WriteString(str[i : i+3])
-	}
-	return buf.String()
-}
-
-func humanSize(sizeBytes int64) string {
-	const unit = 1024
-	if sizeBytes < unit {
-		return fmt.Sprintf("%d B", sizeBytes)
-	}
-	div, exp := int64(unit), 0
-	for val := sizeBytes / unit; val >= unit; val /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %cB", float64(sizeBytes)/float64(div), "KMGTPE"[exp])
-}
-
-func fileIcon(name string) string {
-	ext := strings.ToLower(filepath.Ext(name))
-	switch ext {
-	case ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".ico", ".bmp":
-		return "\U0001F5BC"
-	case ".mp4", ".webm", ".avi", ".mov", ".mkv":
-		return "\U0001F3AC"
-	case ".mp3", ".wav", ".ogg", ".flac", ".aac":
-		return "\U0001F3B5"
-	case ".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar":
-		return "\U0001F4E6"
-	case ".pdf":
-		return "\U0001F4D5"
-	case ".doc", ".docx", ".odt", ".rtf":
-		return "\U0001F4DD"
-	case ".xls", ".xlsx", ".csv":
-		return "\U0001F4CA"
-	case ".go", ".js", ".ts", ".py", ".rs", ".c", ".h", ".cpp", ".java", ".rb", ".sh", ".bash":
-		return "\U0001F4DC"
-	case ".html", ".css", ".json", ".xml", ".yaml", ".yml", ".toml":
-		return "\U0001F4C4"
-	case ".md", ".txt", ".log":
-		return "\U0001F4C3"
-	case ".exe", ".bin", ".app":
-		return "\u2699"
-	default:
-		return "\U0001F4C4"
-	}
 }
