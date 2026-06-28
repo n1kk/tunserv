@@ -10,22 +10,22 @@ import (
 )
 
 func withSystemRoutes(next http.Handler, root string, cache *dirInfoCache) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/~size/") {
-			sizeHandler(w, r, root, cache)
+	return http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Path, "/~size/") {
+			sizeHandler(writer, req, root, cache)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(writer, req)
 	})
 }
 
-func sizeHandler(w http.ResponseWriter, r *http.Request, root string, cache *dirInfoCache) {
-	dirPath := strings.TrimPrefix(r.URL.Path, "/~size")
+func sizeHandler(writer http.ResponseWriter, req *http.Request, root string, cache *dirInfoCache) {
+	dirPath := strings.TrimPrefix(req.URL.Path, "/~size")
 	fullPath := filepath.Join(root, filepath.FromSlash(dirPath))
 
 	// Prevent path traversal
 	if !strings.HasPrefix(filepath.Clean(fullPath), filepath.Clean(root)) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+		http.Error(writer, "forbidden", http.StatusForbidden)
 		return
 	}
 
@@ -34,17 +34,17 @@ func sizeHandler(w http.ResponseWriter, r *http.Request, root string, cache *dir
 		fullPath = resolved
 	}
 
-	followSymlinks := r.URL.Query().Has("symlinks")
+	followSymlinks := req.URL.Query().Has("symlinks")
 	job := cache.subscribe(fullPath, followSymlinks)
-	stats, err := cache.wait(r.Context(), job)
+	stats, err := cache.wait(req.Context(), job)
 	if err != nil {
 		cache.unsubscribe(job)
 		return
 	}
 	cache.unsubscribe(job)
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	writer.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(writer).Encode(map[string]interface{}{
 		"fileCount":   stats.FileCount,
 		"totalSize":   stats.TotalSize,
 		"size":        humanSize(stats.TotalSize),

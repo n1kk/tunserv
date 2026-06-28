@@ -290,44 +290,44 @@ func resolveFile(roots []string, urlPath string) (fullPath string, info os.FileI
 func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 	primaryRoot := roots[0]
 	cache := newDirInfoCache(10, 500, primaryRoot)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		urlPath := path.Clean(r.URL.Path)
+	handler := http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+		urlPath := path.Clean(req.URL.Path)
 		if urlPath == "" {
 			urlPath = "/"
 		}
 
 		fullPath, info, _, err := resolveFile(roots, urlPath)
 		if err != nil {
-			renderError(w, http.StatusNotFound, "The requested path could not be found.")
+			renderError(writer, http.StatusNotFound, "The requested path could not be found.")
 			return
 		}
 
 		// If it's a file, serve it directly
 		if !info.IsDir() {
-			if r.URL.Query().Has("dl") {
-				w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", info.Name()))
+			if req.URL.Query().Has("dl") {
+				writer.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", info.Name()))
 			}
 			if strings.HasSuffix(fullPath, ".ts") && !strings.HasSuffix(fullPath, ".d.ts") {
-				serveTS(w, r, fullPath, info)
+				serveTS(writer, req, fullPath, info)
 				return
 			}
-			http.ServeFile(w, r, fullPath)
+			http.ServeFile(writer, req, fullPath)
 			return
 		}
 
 		// Redirect to trailing slash for directories
-		if !strings.HasSuffix(r.URL.Path, "/") {
-			http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
+		if !strings.HasSuffix(req.URL.Path, "/") {
+			http.Redirect(writer, req, req.URL.Path+"/", http.StatusMovedPermanently)
 			return
 		}
 
 		// Stream directory as zip archive
-		if r.URL.Query().Has("dl") && listing {
+		if req.URL.Query().Has("dl") && listing {
 			zipPath := fullPath
 			if resolved, err := filepath.EvalSymlinks(fullPath); err == nil {
 				zipPath = resolved
 			}
-			streamZip(w, r, zipPath, info.Name(), true, cache)
+			streamZip(writer, req, zipPath, info.Name(), true, cache)
 			return
 		}
 
@@ -335,21 +335,21 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 		for _, root := range roots {
 			indexPath := filepath.Join(root, filepath.FromSlash(urlPath), "index.html")
 			if _, err := os.Stat(indexPath); err == nil {
-				http.ServeFile(w, r, indexPath)
+				http.ServeFile(writer, req, indexPath)
 				return
 			}
 		}
 
 		if !listing {
-			renderError(w, http.StatusNotFound, "The requested path could not be found.")
+			renderError(writer, http.StatusNotFound, "The requested path could not be found.")
 			return
 		}
 
 		// Render directory listing
-		followSymlinks := r.URL.Query().Has("symlinks")
+		followSymlinks := req.URL.Query().Has("symlinks")
 		files, err := os.ReadDir(fullPath)
 		if err != nil {
-			renderError(w, http.StatusInternalServerError, "Failed to read directory.")
+			renderError(writer, http.StatusInternalServerError, "Failed to read directory.")
 			return
 		}
 
@@ -431,47 +431,47 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 		}
 
 		reloadTemplates()
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		tmpl.Execute(w, data)
+		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+		tpl.Execute(writer, data)
 	})
 	return handler, cache
 }
 
-func streamZip(w http.ResponseWriter, r *http.Request, dirPath string, name string, resumable bool, cache *dirInfoCache) {
+func streamZip(writer http.ResponseWriter, req *http.Request, dirPath string, name string, resumable bool, cache *dirInfoCache) {
 	if resumable {
 		// Use cache if available, otherwise compute directly
 		var stats dirStats
 		var err error
 		job := cache.subscribe(dirPath, false)
-		stats, err = cache.wait(r.Context(), job)
+		stats, err = cache.wait(req.Context(), job)
 		cache.unsubscribe(job)
 		if err != nil {
-			renderError(w, http.StatusInternalServerError, "Failed to read directory.")
+			renderError(writer, http.StatusInternalServerError, "Failed to read directory.")
 			return
 		}
 		etag := stats.ETag()
-		w.Header().Set("Accept-Ranges", "bytes")
-		w.Header().Set("ETag", etag)
+		writer.Header().Set("Accept-Ranges", "bytes")
+		writer.Header().Set("ETag", etag)
 
-		if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
-			ifRange := r.Header.Get("If-Range")
+		if rangeHeader := req.Header.Get("Range"); rangeHeader != "" {
+			ifRange := req.Header.Get("If-Range")
 			if ifRange == "" || ifRange == etag {
 				offset, err := parseRangeOffset(rangeHeader)
 				if err == nil && offset > 0 {
-					w.Header().Set("Content-Type", "application/zip")
-					w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
-					w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-/*", offset))
-					w.WriteHeader(http.StatusPartialContent)
-					writeZip(&skipWriter{dest: w, remaining: offset}, dirPath, name)
+					writer.Header().Set("Content-Type", "application/zip")
+					writer.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
+					writer.Header().Set("Content-Range", fmt.Sprintf("bytes %d-/*", offset))
+					writer.WriteHeader(http.StatusPartialContent)
+					writeZip(&skipWriter{dest: writer, remaining: offset}, dirPath, name)
 					return
 				}
 			}
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
-	writeZip(w, dirPath, name)
+	writer.Header().Set("Content-Type", "application/zip")
+	writer.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".zip"))
+	writeZip(writer, dirPath, name)
 }
 
 func writeZip(dest io.Writer, dirPath string, name string) {
@@ -702,7 +702,7 @@ func parseRangeOffset(header string) (int64, error) {
 	return strconv.ParseInt(spec[:dash], 10, 64)
 }
 
-func serveTS(w http.ResponseWriter, r *http.Request, filePath string, info os.FileInfo) {
+func serveTS(writer http.ResponseWriter, req *http.Request, filePath string, info os.FileInfo) {
 	result := api.Build(api.BuildOptions{
 		EntryPoints: []string{filePath},
 		Bundle:      true,
@@ -713,19 +713,19 @@ func serveTS(w http.ResponseWriter, r *http.Request, filePath string, info os.Fi
 	})
 
 	if len(result.Errors) > 0 {
-		w.Header().Set("Content-Type", "application/javascript")
-		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprintf(w, "// TypeScript build error:\n// %s\n", result.Errors[0].Text)
+		writer.Header().Set("Content-Type", "application/javascript")
+		writer.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprintf(writer, "// TypeScript build error:\n// %s\n", result.Errors[0].Text)
 		return
 	}
 
 	if len(result.OutputFiles) == 0 {
-		http.Error(w, "no output from build", http.StatusInternalServerError)
+		http.Error(writer, "no output from build", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/javascript")
-	http.ServeContent(w, r, filePath+".js", info.ModTime(), strings.NewReader(string(result.OutputFiles[0].Contents)))
+	writer.Header().Set("Content-Type", "application/javascript")
+	http.ServeContent(writer, req, filePath+".js", info.ModTime(), strings.NewReader(string(result.OutputFiles[0].Contents)))
 }
 
 func formatInt(num int) string {

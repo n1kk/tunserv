@@ -42,8 +42,8 @@ func exportTemplates(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
-var tmpl *template.Template
-var errTmpl *template.Template
+var tpl *template.Template
+var errTpl *template.Template
 
 var templateFuncs = template.FuncMap{
 	"fmtInt": formatInt,
@@ -96,12 +96,12 @@ func parseTemplates() error {
 	errorSrc := resolveTemplate("error", errorTemplate)
 
 	var err error
-	tmpl, err = template.New("listing").Funcs(templateFuncs).Parse(listingSrc)
+	tpl, err = template.New("listing").Funcs(templateFuncs).Parse(listingSrc)
 	if err != nil {
 		return fmt.Errorf("failed to parse listing template: %w", err)
 	}
 
-	errTmpl, err = template.New("error").Parse(errorSrc)
+	errTpl, err = template.New("error").Parse(errorSrc)
 	if err != nil {
 		return fmt.Errorf("failed to parse error template: %w", err)
 	}
@@ -119,11 +119,11 @@ func reloadTemplates() {
 	}
 }
 
-func renderError(w http.ResponseWriter, code int, message string) {
+func renderError(writer http.ResponseWriter, code int, message string) {
 	reloadTemplates()
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(code)
-	errTmpl.Execute(w, errorData{
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	writer.WriteHeader(code)
+	errTpl.Execute(writer, errorData{
 		Code:    code,
 		Status:  http.StatusText(code),
 		Message: message,

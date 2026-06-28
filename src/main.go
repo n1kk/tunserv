@@ -253,18 +253,18 @@ func run(ctx context.Context, cmd *cli.Command) error {
 }
 
 func accessLog(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rec := &statusRecorder{ResponseWriter: w, status: 200}
-		next.ServeHTTP(rec, r)
+	return http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+		rec := &statusRecorder{ResponseWriter: writer, status: 200}
+		next.ServeHTTP(rec, req)
 		// Skip internal system routes from logs
-		if strings.HasPrefix(r.URL.Path, "/~") {
+		if strings.HasPrefix(req.URL.Path, "/~") {
 			return
 		}
-		addr := r.Header.Get("Cf-Connecting-Ip")
+		addr := req.Header.Get("Cf-Connecting-Ip")
 		if addr == "" {
-			addr = r.RemoteAddr
+			addr = req.RemoteAddr
 		}
-		fmt.Printf("%s [%d] <%s> %s\n", r.Method, rec.status, addr, r.URL.Path)
+		fmt.Printf("%s [%d] <%s> %s\n", req.Method, rec.status, addr, req.URL.Path)
 	})
 }
 
@@ -273,19 +273,19 @@ type statusRecorder struct {
 	status int
 }
 
-func (rec *statusRecorder) WriteHeader(code int) {
-	rec.status = code
-	rec.ResponseWriter.WriteHeader(code)
+func (recorder *statusRecorder) WriteHeader(code int) {
+	recorder.status = code
+	recorder.ResponseWriter.WriteHeader(code)
 }
 
 func basicAuth(user, pass string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reqUser, reqPass, ok := r.BasicAuth()
+	return http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+		reqUser, reqPass, ok := req.BasicAuth()
 		if !ok || subtle.ConstantTimeCompare([]byte(reqUser), []byte(user)) != 1 || subtle.ConstantTimeCompare([]byte(reqPass), []byte(pass)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="tunserv"`)
-			renderError(w, http.StatusUnauthorized, "Valid credentials are required to access this server.")
+			writer.Header().Set("WWW-Authenticate", `Basic realm="tunserv"`)
+			renderError(writer, http.StatusUnauthorized, "Valid credentials are required to access this server.")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(writer, req)
 	})
 }
