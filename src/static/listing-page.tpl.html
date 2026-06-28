@@ -343,7 +343,7 @@
       <div class="row">
         <div class="cell cell-name{{ if .IsDir }} dir{{ end }}">
           <span class="icon{{ if .IsSymlink }} has-symlink{{ end }}"
-            >{{ .Icon }}</span
+            >{{ if .IsDir }}&#x1F4C1;{{ else }}&#x1F4C4;{{ end }}</span
           ><a
             href="{{ .Href }}"
             {{

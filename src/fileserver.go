@@ -41,7 +41,6 @@ type entry struct {
 	Size          string
 	ModTime       string
 	IsDir         bool
-	Icon          string
 	FileCount     int
 	HasSize       bool // cached size was available at render time
 	IsSymlink     bool
@@ -393,7 +392,6 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 
 			if isDir {
 				ent.Href = name + "/"
-				ent.Icon = "\U0001F4C1"
 				ent.Size = "-"
 				dirFullPath := entryPath
 				if isSymlink {
@@ -408,7 +406,6 @@ func fileServer(roots []string, listing bool) (http.Handler, *dirInfoCache) {
 					ent.HasSymlinks = stats.HasSymlinks
 				}
 			} else {
-				ent.Icon = fileIcon(name)
 				ent.Size = humanFileSize(fileInfo.Size())
 			}
 
