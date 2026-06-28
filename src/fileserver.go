@@ -284,9 +284,9 @@ func resolveFile(root string, urlPath string) (string, os.FileInfo, error) {
 	return fullPath, info, nil
 }
 
-func fileServer(root string, listing bool) (http.Handler, *dirInfoCache) {
+func fileServer(root string, listing bool) (Middleware, *dirInfoCache) {
 	cache := newDirInfoCache(10, 500, root)
-	handler := http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+	handler := Middleware(func(writer http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 		urlPath := path.Clean(req.URL.Path)
 		if urlPath == "" {
 			urlPath = "/"

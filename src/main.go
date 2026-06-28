@@ -131,8 +131,20 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	}
 	port = listener.Addr().(*net.TCPAddr).Port
 
-	var handler http.Handler
+	app := newServer()
 	var primaryDir string
+
+	// global middleware
+	if auth := cmd.String("auth"); auth != "" {
+		user, pass, ok := strings.Cut(auth, ":")
+		if !ok {
+			return fmt.Errorf("--auth must be in user:password format")
+		}
+		app.Handle("", basicAuth(user, pass))
+	}
+	if !cmd.Bool("quiet") {
+		app.Handle("", accessLog)
+	}
 
 	if looksLikeURL(arg) {
 		// proxy mode: forward everything to the target
@@ -144,7 +156,7 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return fmt.Errorf("invalid proxy target URL %q: %w", proxyTarget, err)
 		}
-		handler = httputil.NewSingleHostReverseProxy(targetURL)
+		app.Handle("", asMiddleware(httputil.NewSingleHostReverseProxy(targetURL)))
 		primaryDir, _ = filepath.Abs(".")
 		fmt.Printf("Proxying / -> %s\n", proxyTarget)
 	} else {
@@ -159,49 +171,31 @@ func run(ctx context.Context, cmd *cli.Command) error {
 		primaryDir = dir
 
 		fsHandler, sizeCache := fileServer(dir, cmd.Bool("list"))
-		handler = fsHandler
 
-		if proxies := cmd.StringSlice("proxy"); len(proxies) > 0 {
-			mux := http.NewServeMux()
-			for _, proxyArg := range proxies {
-				prefix, target, ok := strings.Cut(proxyArg, "=")
-				if !ok {
-					return fmt.Errorf("--proxy must be in /path=http://host:port format, got: %s", proxyArg)
-				}
-				if !strings.Contains(target, "://") {
-					target = "http://" + target
-				}
-				targetURL, err := url.Parse(target)
-				if err != nil {
-					return fmt.Errorf("invalid proxy target URL %q: %w", target, err)
-				}
-				proxy := httputil.NewSingleHostReverseProxy(targetURL)
-				stripped := http.StripPrefix(prefix, proxy)
-				mux.Handle(prefix+"/", stripped)
-				mux.Handle(prefix, stripped)
-				fmt.Printf("Proxying %s -> %s\n", prefix, target)
+		app.Handle("/~size/", sizeRoute(dir, sizeCache))
+
+		for _, proxyArg := range cmd.StringSlice("proxy") {
+			prefix, target, ok := strings.Cut(proxyArg, "=")
+			if !ok {
+				return fmt.Errorf("--proxy must be in /path=http://host:port format, got: %s", proxyArg)
 			}
-			mux.Handle("/", handler)
-			handler = mux
+			if !strings.Contains(target, "://") {
+				target = "http://" + target
+			}
+			targetURL, err := url.Parse(target)
+			if err != nil {
+				return fmt.Errorf("invalid proxy target URL %q: %w", target, err)
+			}
+			proxy := httputil.NewSingleHostReverseProxy(targetURL)
+			app.Handle(prefix, asMiddleware(http.StripPrefix(prefix, proxy)))
+			fmt.Printf("Proxying %s -> %s\n", prefix, target)
 		}
 
-		handler = withSystemRoutes(handler, primaryDir, sizeCache)
-	}
-
-	if !cmd.Bool("quiet") {
-		handler = accessLog(handler)
-	}
-
-	if auth := cmd.String("auth"); auth != "" {
-		colonPos := strings.Index(auth, ":")
-		if colonPos < 0 {
-			return fmt.Errorf("--auth must be in user:password format")
-		}
-		handler = basicAuth(auth[:colonPos], auth[colonPos+1:], handler)
+		app.Handle("", fsHandler)
 	}
 
 	server := &http.Server{
-		Handler: handler,
+		Handler: app,
 	}
 	go func() {
 		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
@@ -238,20 +232,18 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	return nil
 }
 
-func accessLog(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
-		rec := &statusRecorder{ResponseWriter: writer, status: 200}
-		next.ServeHTTP(rec, req)
-		// Skip internal system routes from logs
-		if strings.HasPrefix(req.URL.Path, "/~") {
-			return
-		}
-		addr := req.Header.Get("Cf-Connecting-Ip")
-		if addr == "" {
-			addr = req.RemoteAddr
-		}
-		fmt.Printf("%s [%d] <%s> %s\n", req.Method, rec.status, addr, req.URL.Path)
-	})
+func accessLog(writer http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
+	rec := &statusRecorder{ResponseWriter: writer, status: 200}
+	next(rec, req)
+	// Skip internal system routes from logs
+	if strings.HasPrefix(req.URL.Path, "/~") {
+		return
+	}
+	addr := req.Header.Get("Cf-Connecting-Ip")
+	if addr == "" {
+		addr = req.RemoteAddr
+	}
+	fmt.Printf("%s [%d] <%s> %s\n", req.Method, rec.status, addr, req.URL.Path)
 }
 
 type statusRecorder struct {
@@ -264,14 +256,14 @@ func (recorder *statusRecorder) WriteHeader(code int) {
 	recorder.ResponseWriter.WriteHeader(code)
 }
 
-func basicAuth(user, pass string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+func basicAuth(user, pass string) Middleware {
+	return func(writer http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 		reqUser, reqPass, ok := req.BasicAuth()
 		if !ok || subtle.ConstantTimeCompare([]byte(reqUser), []byte(user)) != 1 || subtle.ConstantTimeCompare([]byte(reqPass), []byte(pass)) != 1 {
 			writer.Header().Set("WWW-Authenticate", `Basic realm="tunserv"`)
 			renderError(writer, http.StatusUnauthorized, "Valid credentials are required to access this server.")
 			return
 		}
-		next.ServeHTTP(writer, req)
-	})
+		next(writer, req)
+	}
 }
