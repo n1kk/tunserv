@@ -21,9 +21,6 @@ var templateFuncs = template.FuncMap{
 // cached compiled templates, only used in release mode
 var templateCache = map[string]*template.Template{}
 
-// user overrides set via CLI flags, keyed by template name
-var templateOverrides = map[string]string{}
-
 // getTemplate returns a compiled template by name.
 // Name corresponds to a file in static/ without the .tpl.html suffix.
 // Priority: user override file > static FS (dev: disk, release: embedded).
@@ -35,11 +32,15 @@ func getTemplate(name string) *template.Template {
 		}
 	}
 
-	src, err := resolveTemplateSource(name)
+	filename := name + ".tpl.html"
+
+	data, err := fs.ReadFile(staticFs(), filename)
 	if err != nil {
 		log.Printf("template %q: %v", name, err)
 		return template.Must(template.New(name).Parse("template error"))
 	}
+
+	src := string(data)
 
 	compiled, err := template.New(name).Funcs(templateFuncs).Parse(src)
 	if err != nil {
@@ -52,24 +53,6 @@ func getTemplate(name string) *template.Template {
 	}
 
 	return compiled
-}
-
-func resolveTemplateSource(name string) (string, error) {
-	// user override takes priority
-	if overridePath, ok := templateOverrides[name]; ok {
-		data, err := os.ReadFile(overridePath)
-		if err == nil {
-			return string(data), nil
-		}
-	}
-
-	// read from static FS (dev: disk, release: embedded)
-	filename := name + ".tpl.html"
-	data, err := fs.ReadFile(staticFs(), filename)
-	if err != nil {
-		return "", fmt.Errorf("read %s: %w", filename, err)
-	}
-	return string(data), nil
 }
 
 func renderError(writer http.ResponseWriter, code int, message string) {

@@ -116,13 +116,6 @@ func main() {
 }
 
 func run(ctx context.Context, cmd *cli.Command) error {
-	if path := cmd.String("list-template"); path != "" {
-		templateOverrides["listing-page"] = path
-	}
-	if path := cmd.String("error-template"); path != "" {
-		templateOverrides["error-page"] = path
-	}
-
 	arg := cmd.Args().First()
 	if arg == "" {
 		arg = "."
