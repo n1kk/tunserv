@@ -55,10 +55,10 @@ func main() {
 	appArgs = append(flags, positional...)
 
 	app := &cli.Command{
-		Name:      "tunserv",
+		Name:      "serv",
 		Version:   version + " (" + commit + ")",
 		Usage:     "Serve a directory over a Cloudflare tunnel",
-		UsageText: "tunserv [options] [directory] [-- cloudflared args...]",
+		UsageText: "serv [options] [directory] [-- cloudflared args...]",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:  "auth",
@@ -103,7 +103,7 @@ func main() {
 			{
 				Name:      "export-templates",
 				Usage:     "Export built-in templates to files for customization",
-				UsageText: "tunserv export-templates [directory]",
+				UsageText: "serv export-templates [directory]",
 				Action:    exportTemplates,
 			},
 		},
@@ -260,7 +260,7 @@ func basicAuth(user, pass string) Middleware {
 	return func(writer http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 		reqUser, reqPass, ok := req.BasicAuth()
 		if !ok || subtle.ConstantTimeCompare([]byte(reqUser), []byte(user)) != 1 || subtle.ConstantTimeCompare([]byte(reqPass), []byte(pass)) != 1 {
-			writer.Header().Set("WWW-Authenticate", `Basic realm="tunserv"`)
+			writer.Header().Set("WWW-Authenticate", `Basic realm="serv"`)
 			renderError(writer, http.StatusUnauthorized, "Valid credentials are required to access this server.")
 			return
 		}

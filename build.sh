@@ -30,7 +30,7 @@ build_target() {
     EXT=".exe"
   fi
 
-  local TARGET="tunserv-${OS}-${ARCH}${EXT}"
+  local TARGET="serv-${OS}-${ARCH}${EXT}"
   echo "Building $TARGET ($MODE) ..."
   GOOS="$OS" GOARCH="$ARCH" go build "${BUILD_ARGS[@]}" -o "$OUT/$TARGET" ./src
 }
@@ -58,9 +58,9 @@ esac
 case "$TARGET_ARG" in
   symlink)
     read -r OS ARCH <<< "$(current_target)"
-    BIN="tunserv-${OS}-${ARCH}"
+    BIN="serv-${OS}-${ARCH}"
     SRC="$(cd "$OUT" && pwd)/$BIN"
-    DEST="$HOME/.local/bin/tunserv"
+    DEST="$HOME/.local/bin/serv"
     mkdir -p "$HOME/.local/bin"
     if [ ! -f "$SRC" ]; then
       echo "Binary not found: $SRC"

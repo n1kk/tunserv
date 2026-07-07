@@ -12,7 +12,7 @@ import (
 )
 
 func startTunnel(ctx context.Context, port int, cfArgs []string) (string, error) {
-	tmpDir, err := os.MkdirTemp("", "tunserv-*")
+	tmpDir, err := os.MkdirTemp("", "serv-*")
 	if err != nil {
 		return "", err
 	}

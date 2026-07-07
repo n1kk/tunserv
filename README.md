@@ -1,4 +1,4 @@
-# tunserv
+# serv
 
 A single-binary CLI tool that serves a local directory over a [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/). It starts a local file server and connects it to a public Cloudflare tunnel giving you an instant public secure URL for your project from anywhere, as long as you have internet connection.
 
@@ -7,22 +7,22 @@ By default it will use [Cloudflare Quick Tunnel](https://developers.cloudflare.c
 ## Usage
 
 ```
-tunserv [options] [directory] [-- cloudflared args...]
+serv [options] [directory] [-- cloudflared args...]
 ```
 
 ### Basic
 
 ```sh
 # Serve your project in current directory
-tunserv
+serv
 # Serve a specific folder
-tunserv ./public
+serv ./public
 # Serve folder of files with directory listing enabled
-tunserv ./files --list
+serv ./files --list
 # Protect access with basic auth
-tunserv ./my-project --auth user:password
+serv ./my-project --auth user:password
 # Serve your app with a proxy to your API on /api subpath
-tunserv ./dist --proxy /api=localhost:3000
+serv ./dist --proxy /api=localhost:3000
 ```
 
 It will print the public tunnel URL once it's ready:
@@ -50,18 +50,18 @@ Starting tunnel...
 | `--list-template <file>`  | Use a custom directory listing page template        |
 | `--error-template <file>` | Use a custom error page template                    |
 
-If you want to modify listing/error templates you can export current ones with this command: `tunserv export-templates [directory]`
+If you want to modify listing/error templates you can export current ones with this command: `serv export-templates [directory]`
 
 ### Passing arguments to cloudflared
 
 Any arguments after `--` are forwarded directly to the `cloudflared tunnel` command:
 
 ```sh
-tunserv ./public -- --protocol http2
+serv ./public -- --protocol http2
 ```
 
 ```sh
-tunserv ./public -- --edge-ip-version 4
+serv ./public -- --edge-ip-version 4
 ```
 
 #### Using a named tunnel with a token
@@ -69,13 +69,13 @@ tunserv ./public -- --edge-ip-version 4
 To use a named Cloudflare tunnel instead of a quick tunnel, pass the `--token` flag:
 
 ```sh
-tunserv ./public -- --token <TUNNEL_TOKEN>
+serv ./public -- --token <TUNNEL_TOKEN>
 ```
 
 You can combine multiple cloudflared arguments:
 
 ```sh
-tunserv ./public -- --token <TUNNEL_TOKEN> --protocol http2 --edge-ip-version 4
+serv ./public -- --token <TUNNEL_TOKEN> --protocol http2 --edge-ip-version 4
 ```
 
 ## Building
