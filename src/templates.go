@@ -1,17 +1,10 @@
 package main
 
 import (
-	"context"
-	"fmt"
 	"html/template"
 	"io/fs"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
-
-	"github.com/urfave/cli/v3"
 )
 
 var templateFuncs = template.FuncMap{
@@ -65,36 +58,4 @@ func renderError(writer http.ResponseWriter, code int, message string) {
 	})
 }
 
-func exportTemplates(ctx context.Context, cmd *cli.Command) error {
-	dir := cmd.Args().First()
-	if dir == "" {
-		dir = "."
-	}
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("failed to create directory %s: %w", dir, err)
-	}
-
-	sfs := staticFs()
-	entries, err := fs.ReadDir(sfs, ".")
-	if err != nil {
-		return fmt.Errorf("failed to read static files: %w", err)
-	}
-
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".tpl.html") {
-			continue
-		}
-		data, err := fs.ReadFile(sfs, entry.Name())
-		if err != nil {
-			return fmt.Errorf("failed to read %s: %w", entry.Name(), err)
-		}
-		outPath := filepath.Join(dir, entry.Name())
-		if err := os.WriteFile(outPath, data, 0o644); err != nil {
-			return fmt.Errorf("failed to write %s: %w", outPath, err)
-		}
-		fmt.Printf("Exported %s\n", outPath)
-	}
-	return nil
-}
 

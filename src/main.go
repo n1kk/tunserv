@@ -65,8 +65,9 @@ func main() {
 				Usage: "basic auth credentials (user:password)",
 			},
 			&cli.BoolFlag{
-				Name:  "quiet",
-				Usage: "suppress server access logs",
+				Name:    "quiet",
+				Aliases: []string{"q"},
+				Usage:   "suppress server access logs",
 			},
 			&cli.BoolFlag{
 				Name:    "tunnel",
@@ -74,37 +75,25 @@ func main() {
 				Usage:   "start a Cloudflare tunnel (quick tunnel by default, configure with args after --)",
 			},
 			&cli.IntFlag{
-				Name:  "port",
-				Usage: "port for the local server (default: random free port)",
+				Name:    "port",
+				Aliases: []string{"p"},
+				Usage:   "port for the local server (default: random free port)",
 			},
 			&cli.StringFlag{
-				Name:  "host",
-				Value: "127.0.0.1",
-				Usage: "host interface to bind to",
-			},
-			&cli.StringFlag{
-				Name:  "list-template",
-				Usage: "custom listing page template file",
-			},
-			&cli.StringFlag{
-				Name:  "error-template",
-				Usage: "custom error page template file",
+				Name:    "host",
+				Aliases: []string{"h"},
+				Value:   "127.0.0.1",
+				Usage:   "host interface to bind to",
 			},
 			&cli.BoolFlag{
-				Name:  "list",
-				Usage: "enable directory listing",
+				Name:    "list",
+				Aliases: []string{"l"},
+				Usage:   "enable directory listing",
 			},
 			&cli.StringSliceFlag{
-				Name:  "proxy",
-				Usage: "reverse proxy a path to a backend (e.g. /api=http://localhost:3000)",
-			},
-		},
-		Commands: []*cli.Command{
-			{
-				Name:      "export-templates",
-				Usage:     "Export built-in templates to files for customization",
-				UsageText: "serv export-templates [directory]",
-				Action:    exportTemplates,
+				Name:    "proxy",
+				Aliases: []string{"x"},
+				Usage:   "reverse proxy a path to a backend (e.g. /api=http://localhost:3000)",
 			},
 		},
 		Action: run,

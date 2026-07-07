@@ -7,75 +7,90 @@ By default it will use [Cloudflare Quick Tunnel](https://developers.cloudflare.c
 ## Usage
 
 ```
-serv [options] [directory] [-- cloudflared args...]
+serv [options] [directory|url] [-- cloudflared args...]
 ```
 
 ### Basic
 
 ```sh
-# Serve your project in current directory
+# Serve current directory
 serv
+
 # Serve a specific folder
 serv ./public
-# Serve folder of files with directory listing enabled
+
+# Start a Cloudflare tunnel to share publicly
+serv -t ./my-project
+
+# Serve with directory listing enabled
 serv ./files --list
+
 # Protect access with basic auth
 serv ./my-project --auth user:password
+
 # Serve your app with a proxy to your API on /api subpath
 serv ./dist --proxy /api=localhost:3000
 ```
 
-It will print the public tunnel URL once it's ready:
+### Proxy mode
 
-Directory listing has folder download mode that packs the content of the folder into a zip archive and streams it into the browser download.
+If the first argument looks like a URL or `host:port`, serv runs as a reverse proxy instead of a file server:
 
+```sh
+# Proxy to a local dev server
+serv localhost:5173
+
+# With explicit protocol
+serv http://localhost:3000
+
+# Proxy and share over tunnel
+serv localhost:5173 -t
 ```
-Serving /path/to/public on http://127.0.0.1:54321
-Starting tunnel...
 
-  Tunnel URL: https://some-random-words.trycloudflare.com
-```
+### Directory listing features
+
+When `--list` is enabled:
+
+- **Folder download** - click the download button to stream a folder as a zip archive, with resume support
+- **Folder sizes** - click a folder's size to compute its total size and file count (results are cached with LRU eviction)
+- **Symlinks toggle** - toggle to follow symlinks when calculating sizes and display symlink targets in listings
+- **TypeScript transform** - `.ts` files are automatically bundled and served as JavaScript via esbuild
+- **File watching** - file system changes automatically invalidate cached folder sizes
 
 ### Options
 
-| Flag                      | Description                                         |
-| ------------------------- | --------------------------------------------------- |
-| `--auth <user:password>`  | Protect the server with basic authentication        |
-| `--port <port>`           | Set a specific port (default: random free port)     |
-| `--host <addr>`           | Bind to a specific interface (default: `127.0.0.1`) |
-| `--list`                  | Enable directory listing                            |
-| `--quiet`                 | Suppress server access logs                         |
-| `--no-tunnel`             | Skip tunnel and only start the local server         |
-| `--proxy </path=addr>`    | Reverse proxy a subpath to a backend (repeatable)   |
-| `--list-template <file>`  | Use a custom directory listing page template        |
-| `--error-template <file>` | Use a custom error page template                    |
-
-If you want to modify listing/error templates you can export current ones with this command: `serv export-templates [directory]`
+| Flag                     | Description                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `--tunnel`, `-t`         | Start a Cloudflare tunnel (quick tunnel by default, configure with args after `--`) |
+| `--auth <user:password>` | Protect the server with basic authentication                                        |
+| `--port`, `-p <port>`    | Set a specific port (default: random free port)                                     |
+| `--host`, `-h <addr>`    | Bind to a specific interface (default: `127.0.0.1`)                                 |
+| `--list`, `-l`           | Enable directory listing                                                            |
+| `--quiet`, `-q`          | Suppress server access logs                                                         |
+| `--proxy`, `-x </path=addr>` | Reverse proxy a subpath to a backend (repeatable)                               |
 
 ### Passing arguments to cloudflared
 
 Any arguments after `--` are forwarded directly to the `cloudflared tunnel` command:
 
 ```sh
-serv ./public -- --protocol http2
+serv ./public -t -- --protocol http2
 ```
 
 ```sh
-serv ./public -- --edge-ip-version 4
+serv ./public -t -- --edge-ip-version 4
 ```
 
 #### Using a named tunnel with a token
 
-To use a named Cloudflare tunnel instead of a quick tunnel, pass the `--token` flag:
-
 ```sh
-serv ./public -- --token <TUNNEL_TOKEN>
+serv ./public -t -- --token <TUNNEL_TOKEN>
 ```
 
 You can combine multiple cloudflared arguments:
 
 ```sh
-serv ./public -- --token <TUNNEL_TOKEN> --protocol http2 --edge-ip-version 4
+serv ./public -t -- --token <TUNNEL_TOKEN> --protocol http2 --edge-ip-version 4
 ```
 
 ## Building
@@ -84,11 +99,17 @@ Run `./download-cloudflared.sh` before building to get latest `cloudflared` bina
 
 ```sh
 ./build.sh [target] [mode]
-# target: all, mac, linux, win. Default: detects current platform
+# target: mac, linux, win, all. Default: current platform
 # mode: debug, release. Default: debug
 
 # Build debug for current OS
 ./build.sh
+
 # Build release binaries for all platforms
 ./build.sh all release
+
+# Symlink the built binary to ~/.local/bin for easy access
+./build.sh symlink
 ```
+
+In debug mode, templates are loaded from disk on every request for live editing. In release mode, templates are embedded in the binary and cached.
